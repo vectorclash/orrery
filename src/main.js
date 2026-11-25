@@ -13,10 +13,10 @@ import {
   stabVoice, voxVoice, sawpluckVoice, guitarVoice,
   pianoVoice, epianoVoice, cowbellVoice,
   activeVoices, eraTimer, ERA_DURATION, requestEra, eraDue, eraBegan, changeLandsAt,
-  songFor, songOver, unloadSong, resumeSession, setSongFeel, rearrangeSong, setSongLevels,
+  songFor, shortestFor, songOver, unloadSong, resumeSession, setSongFeel, rearrangeSong, setSongLevels,
 } from './audio/scheduler.js';
 import { transport } from './audio/transport.js';
-import { song, songSeconds, formFor } from './audio/song.js';
+import { song, songSeconds, formFor, shortestSong } from './audio/song.js';
 import { LANGUAGE_NAMES, voicesOf } from './audio/language.js';
 import { isAir, carriersIn } from './audio/lines.js';
 import { hookOfWritten, hookSection, transcribe } from './audio/transcribe.js';
@@ -565,7 +565,7 @@ function randomizeAll() {
 
 // The length the song would draw for itself, as Infinite's songs do.
 function drawnLength() {
-  const plan = manualPlan();
+  const plan = manualPlan(true);
   return songFor({ ...plan, song: { ...plan.song, length: undefined } }).target;
 }
 
@@ -1625,11 +1625,12 @@ function planFromKeys(feel, keys, seed) {
 }
 
 // The arrangement the manual controls describe, as plain data (see applyPlan):
-// with FORM set to SONG, the song made from it.
-function manualPlan() {
+// with FORM set to SONG, the song made from it, at LENGTH or, if that's less than
+// the shortest it can be, at that (see songFloor). `asSet`: at LENGTH, whatever it is.
+function manualPlan(asSet = false) {
   const bassSubs = enabledBassSubtypes(), drumSubs = enabledDrumsSubtypes();
   const asSong = manualForm === 'song';
-  return {
+  const plan = {
     state: {
       tempo:        parseInt(bpmSlider.value, 10),
       octaveShift:  parseInt(octaveSlider.value, 10),
@@ -1662,6 +1663,8 @@ function manualPlan() {
       ...(manualHook === null ? {} : { hook: manualHook }),
     } } : {}),
   };
+  if (asSong && !asSet) plan.song.length = Math.max(songLength, songFloor());
+  return plan;
 }
 
 async function manualInit() {
@@ -2115,7 +2118,7 @@ function setForm(form) {
   newSongBtn.hidden = songRow.hidden = form !== 'song';
   // min and max first, so the value isn't clamped to the other form's range.
   const asSong = form === 'song';
-  lengthInput.min   = asSong ? 30 : 5;
+  lengthInput.min   = asSong ? songFloor() : 5;
   lengthInput.max   = asSong ? 360 : 300;
   // A song by the second, so a length it drew for itself can be set again.
   lengthInput.step  = asSong ? 1 : 5;
@@ -2123,8 +2126,20 @@ function setForm(form) {
   showLength();
 }
 
+// The shortest the song the controls describe can be: what it's composed from
+// but its length, so it's worked out again only when one of those changes. With
+// no instruments, the shortest song at the tempo.
+let floorFor = null, floorIs = 0;
+function songFloor() {
+  if (!Object.values(manualEnabled).some(v => v)) return shortestSong(parseInt(bpmSlider.value, 10));
+  const plan = manualPlan(true);
+  const key = JSON.stringify({ ...plan, song: { ...plan.song, length: 0 } });
+  if (key !== floorFor) { floorFor = key; floorIs = shortestFor(plan); }
+  return floorIs;
+}
+
 // A loop's LENGTH; a song's as composed, which is LENGTH unless even the
-// shortest song at this tempo is longer.
+// shortest this song can be is longer.
 function showLength() {
   forgetStaleLink();
   showManualKept();
@@ -2133,9 +2148,14 @@ function showLength() {
   let meterName = null;
   if (!asSong) lengthValue.textContent = `${loopLength}s`;
   else {
+    // A song's LENGTH goes down to the shortest this song can be, so the length set
+    // is the length it comes out. A length below it (a link's, or the tempo slowed
+    // since) stays as it was, and the song is as long as it must be: the floor.
+    lengthInput.min   = songFloor();
+    lengthInput.value = songLength;
     const any = Object.values(manualEnabled).some(v => v);
     const s = any ? songFor(manualPlan()) : null;
-    lengthValue.textContent = clock(s ? songSeconds(s) : songLength);
+    lengthValue.textContent = clock(s ? songSeconds(s) : songFloor() > songLength ? songFloor() : songLength);
     if (s && s.meter.name !== '4/4') meterName = s.meter.name;
     else if (s?.change) meterName = s.change.kind === 'bridge' ? `${s.change.meter.name} BRIDGE` : s.change.kind === 'short' ? '2/4 BAR' : '6/4 BAR';
   }
@@ -2268,7 +2288,7 @@ function applyConfig(cfg) {
 // playing varies section by section (its key lifted, its density following
 // the energy).
 function shareConfig() {
-  const plan = manualPlan();
+  const plan = manualPlan(true); // the LENGTH set: whoever opens it works out the floor alike
   return encodeConfig(manualEnabled, plan.song ?? null, plan.state);
 }
 

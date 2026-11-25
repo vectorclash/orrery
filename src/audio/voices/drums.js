@@ -1217,7 +1217,7 @@ function play(t, b) {
   const hits = [];
   if (i === 0 && crashNext) { hits.push(['crash', 1]); crashNext = false; }
   for (const [track, line] of Object.entries(p.tracks)) {
-    if (part === 'roll') break;
+    if (part === 'roll' || part === 'crash') break; // 'crash': a song's last chord, struck
     if (i >= fillFrom && FILL_REPLACES.includes(track)) continue;
     if (part === 'pulse' && !PULSE.has(track)) continue;
     if (part === 'light' && ACCENTS.has(track)) continue;

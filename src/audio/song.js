@@ -59,6 +59,8 @@ const KINDS = {
   dusk:      { label: 'OUTRO',                energy: [0.32, 0.12], prog: 'theme' },
   // the last chord, held while everything else has stopped
   end:       { label: 'END',        bars: 0,  energy: [0.12, 0.08] },
+  // or, in a song that ends on a button or a stop (see ENDINGS), struck by the band
+  button:    { label: 'END',        bars: 0,  energy: [0.6, 0.2] },
 };
 
 // Who plays in each kind of section. A function of the composer's draw, so a
@@ -82,6 +84,7 @@ const RECIPES = {
   drift:     () => ({ bed: 1, air: 9, motion: 0, lead: 1, bass: false, drums: null }),
   dusk:      () => ({ bed: 1, air: 9, motion: 0, lead: 0, bass: false, drums: null }),
   end:       () => ({ bed: 9, air: 0, motion: 0, lead: 0, bass: false, drums: null }),
+  button:    () => ({ bed: 9, air: 0, motion: 0, lead: 0, bass: true, drums: 'crash' }),
 };
 
 // Forms, picked by weight and then varied.
@@ -108,10 +111,34 @@ const FORMS = {
 // Lengths in seconds, for a song not given one (Infinite mode's).
 const LENGTH = { song: [150, 230], club: [190, 280], ambient: [170, 260] };
 
-// The last chord is held for at least HOLD beats (or a chord's length, if
-// that's longer), then rings out for at least RING seconds.
-const HOLD = 4;
-const RING = 4;
+// The shortest a song can be at a tempo, in seconds: its lead-in and least ring
+// (see RING_LEAST), and SHORTEST_BEATS -- an intro of a bar, a hook of a phrase,
+// its last chord, in the longest bars and phrases a song can have (five-four,
+// eight-beat chords). Measured: every song asked for this long comes out this
+// long, from 40 BPM to 180. A song asked for less is longer than it was asked.
+const SHORTEST_BEATS = 33;
+export const shortestSong = tempo => Math.ceil(LOOKAHEAD + RING_LEAST + SHORTEST_BEATS * 60 / tempo);
+
+// The shortest this song can be, in whole seconds: asked for less, a song is cut
+// to its shortest form (see CUTS), so that's where to start; then a second at a
+// time until it comes out the length it's asked for. Never more than the
+// shortest song at its tempo, which every song fits.
+export function shortestOf(plan, roleOf) {
+  const most = shortestSong(plan.state.tempo);
+  const fits = L => composeSong({ ...plan, song: { ...plan.song, length: L } }, roleOf).seconds <= L + 1e-6;
+  const least = composeSong({ ...plan, song: { ...plan.song, length: 1 } }, roleOf).seconds;
+  let L = Math.max(1, Math.floor(least));
+  while (L < most && !fits(L)) L++;
+  return L;
+}
+
+// The last chord is held for HOLD beats (or a chord's length, if that's
+// longer), then rings out for RING seconds -- in a short song, no more than
+// its share of it: HOLD_SHARE of the song held (but at least two beats), and
+// RING_SHARE ringing (but at least RING_LEAST seconds). A thirty-second song
+// that spends ten of them on its last chord is mostly an ending.
+const HOLD = 4, HOLD_SHARE = 0.06;
+const RING = 4, RING_SHARE = 0.07, RING_LEAST = 2.5;
 
 // Intros and outros don't grow with the song: a few bars to set it up and a
 // few to wind it down, however long it is. Their length in seconds is a share
@@ -126,6 +153,38 @@ const EDGES = {
 const EDGE_LEAST = 5;
 const LONG_EDGE  = 7;
 const EDGE_BARS = [1, 2, 4, 8, 16];
+// No intro takes more than INTRO_SHARE of the song from what's left over (but
+// it can always have two bars): a thirty-second song is not half intro.
+const INTRO_SHARE = 0.2;
+
+// How a song ends, drawn for each song (see endingFor):
+//   outro  -- it winds down through an outro, then the last chord, held
+//   long   -- the same, taking its time: twice the outro, and the bars left over
+//   button -- no outro: the last chorus or drop goes straight to the last chord,
+//             struck by the band on a crash, bass and all, held a moment, let ring
+//   stop   -- no outro: the band hits the last chord and lets go of it
+//   held   -- an ambient piece's: no dusk, the last swell straight to the chord held
+// A short song nearly always ends on a button or a stop -- there's been too little
+// of it to wind down from -- and a long one most often has its outro; neither is
+// ruled out at any length. ENDING_SPAN is where the chance of an outro goes from
+// its least to its most, in seconds.
+const ENDING_SPAN = [30, 210];
+const OUTRO_CHANCE = { band: [0.04, 0.75], ambient: [0.2, 0.9] };
+const LONG_CHANCE  = [0.05, 0.3]; // of an outro, that it's a long one
+const BUTTON_CHANCE = 0.6;        // of no outro, a button rather than a stop
+
+// Drawn from a stream of its own, so the rest of a song is the same whichever way
+// it ends.
+function endingFor(seed, form, target) {
+  const r = seeded(hashSeed(seed, 'ending'));
+  const x = Math.min(1, Math.max(0, (target - ENDING_SPAN[0]) / (ENDING_SPAN[1] - ENDING_SPAN[0])));
+  const at = ([lo, hi]) => lo + (hi - lo) * x;
+  const outro = at(OUTRO_CHANCE[form === 'ambient' ? 'ambient' : 'band']);
+  const a = r(), b = r();
+  if (a < outro) return b < at(LONG_CHANCE) ? 'long' : 'outro';
+  if (form === 'ambient') return 'held';
+  return b < BUTTON_CHANCE ? 'button' : 'stop';
+}
 
 // What a song too short for its form does without, in order: a run of kinds
 // of section, cut while there are more than `keep` of its first. The earliest
@@ -455,6 +514,13 @@ function composeIn(plan, roleOf, meter) {
   const target = plan.song.length ?? drawn;
   const long = {};
   for (const kind of kinds) if (EDGES[kind]) long[kind] = r() * LONG_EDGE < 1;
+  // How it ends (see ENDINGS). Its recipe and the rest were drawn with the outro
+  // still there, so a song without one is otherwise the song it would have been.
+  let ending = endingFor(seed, form, target);
+  let outro = ending === 'outro' || ending === 'long';
+  let struck = ending === 'button' || ending === 'stop';
+  if (!outro) kinds.pop();
+  else if (ending === 'long') long[kinds.at(-1)] = true;
 
   // Lengths, in bars. A song is exactly its length, as an export has it: the
   // lead-in before its first downbeat (see render.js), the sections, and the
@@ -468,8 +534,10 @@ function composeIn(plan, roleOf, meter) {
   const unit = writing ? writtenUnit(progs, writing.scale, cb, B) : lcm(4 * cb, 4 * B) <= 8 * B ? lcm(4 * cb, 4 * B) : 4 * B;
   const spb  = 60 / plan.state.tempo;
   const bar  = B * spb;
-  const hold = Math.max(HOLD * B / 4, cb);
-  const room = target - LOOKAHEAD - hold * spb - RING; // seconds for the sections
+  const hold = ending === 'stop' ? Math.ceil(B / 4)
+    : Math.max(2, Math.min(Math.max(HOLD * B / 4, cb), Math.floor(target * HOLD_SHARE / spb)));
+  const ring = Math.min(RING, Math.max(RING_LEAST, target * RING_SHARE));
+  const room = target - LOOKAHEAD - hold * spb - ring; // seconds for the sections
   const nearest = (options, want) => options.reduce((a, n) => (Math.abs(Math.log(n / want)) < Math.abs(Math.log(a / want)) ? n : a));
   const barsOffered = writing && (unit / B) % 3 === 0 ? TWELVE_BARS : NICE_BARS;
   let fits = barsOffered.filter(n => (n * B) % unit === 0);
@@ -518,7 +586,15 @@ function composeIn(plan, roleOf, meter) {
     shortest();
   }
   for (const k of [kinds.at(-1), kinds[0]]) {
-    while (bars[k] > 1 && total() > room) bars[k] = EDGE_BARS[EDGE_BARS.indexOf(bars[k]) - 1];
+    while (EDGES[k] && bars[k] > 1 && total() > room) bars[k] = EDGE_BARS[EDGE_BARS.indexOf(bars[k]) - 1];
+  }
+  // Still too long with its outro down to a bar: it has no room to wind down, and
+  // ends on a button instead (an ambient piece, on the chord held).
+  if (total() > room && outro) {
+    kinds.pop();
+    ending = form === 'ambient' ? 'held' : 'button';
+    outro = false;
+    struck = ending === 'button';
   }
   if (total() > room) {
     const hook = kinds.findLastIndex(k => KINDS[k].hook);
@@ -540,8 +616,16 @@ function composeIn(plan, roleOf, meter) {
   // What's left, section by section, so the song comes out exactly its
   // length: a unit at a time onto the sections a song stretches -- its last
   // chorus or drop first, then the others it's about -- up to twice their
-  // length; the bars still left onto the outro; and less than a bar onto the
-  // last chord, held whole beats longer and ringing the rest.
+  // length, then past it, in turn; the bars still left, fewer than a unit, a
+  // bar at a time onto the intro, up to its most (see EDGES and INTRO_SHARE) or
+  // past it while it's no longer than the whole ending -- the outro, the last
+  // chord held and its ring -- and otherwise onto the outro: a song takes its
+  // time beginning rather than ending, unless it ends on a long outro, which
+  // takes them all. A song with no outro holds its last chord up to a bar
+  // longer instead, and past that its intro takes the rest: its sections can't,
+  // a hook's line comes round in fours. Less than a bar goes onto the last
+  // chord, held whole beats longer and ringing the rest (a stop rings up to
+  // half a bar of it: it doesn't hold, and a stop given a bar to hold is a button).
   const lens = kinds.map(k => bars[k]);
   let left = Math.floor((room - total()) / bar + 1e-9);
   const lastHook = kinds.findLastIndex(k => KINDS[k].hook);
@@ -557,9 +641,46 @@ function composeIn(plan, roleOf, meter) {
       grew = true;
     }
   }
-  if (left > 0) lens[lens.length - 1] += left;
+  for (let n = 0; stretch.length && left >= unit / B; n++) {
+    lens[stretch[n % stretch.length]] += unit / B;
+    left -= unit / B;
+  }
+  const introMost = Math.min(EDGES[kinds[0]].most * (long[kinds[0]] ? 2 : 1), Math.max(2 * bar, target * INTRO_SHARE));
+  const endingSecs = last => lens[last] * bar + hold * spb + ring;
+  let held = 0; // bars more on the last chord, with no outro to take them
+  for (const last = lens.length - 1; left > 0; left--) {
+    const intro = (lens[0] + 1) * bar;
+    if (outro && ending === 'long') lens[last]++;
+    else if (intro <= introMost || (outro && intro <= endingSecs(last))) lens[0]++;
+    else if (outro) lens[last]++;
+    else if (!held) held = 1; // its time stays in the spare, onto the hold below
+    else lens[0]++;
+  }
+  if (ending === 'stop' && held) ending = 'button';
   const spare = Math.max(0, room - lens.reduce((a, n) => a + n, 0) * bar);
-  const endBeats = hold + Math.floor(spare / spb + 1e-9);
+  let endBeats = hold + Math.floor(Math.max(0, spare - (ending === 'stop' ? bar / 2 : 0)) / spb + 1e-9);
+
+  // A change of meter (see changeFor) is a few beats more than the 4/4 bars it
+  // stands in for: a long bar's two, a bridge's own bars rounded up. They come off
+  // the last chord's hold; where that hasn't them to give, off the intro or the
+  // outro, a bar at a time; and with those down to a bar, the bridge rounds its
+  // bars down, and the bars before a chorus are not lengthened. So a song with
+  // one is its length too.
+  const bridgeMeter = change?.kind === 'bridge' ? change.meter : null;
+  let bridgeDown = false, longBar = change?.kind === 'long';
+  const bridgeBars = n => Math.max(4, (bridgeDown ? Math.floor : Math.round)(n * B / bridgeMeter.beats / 4) * 4);
+  const before = (kind, i) => kinds[i + 1] === 'chorus' && CHANGE_BEFORE.has(kind) && lens[i] >= 2;
+  const extra = () => kinds.reduce((sum, kind, i) =>
+    bridgeMeter && kind === 'bridge' ? sum + bridgeBars(lens[i]) * bridgeMeter.beats - lens[i] * B
+      : longBar && before(kind, i) ? sum + 2 : sum, 0);
+  while (endBeats - extra() < hold) {
+    const last = lens.length - 1;
+    if (lens[0] > 1) { lens[0]--; endBeats += B; }
+    else if (outro && lens[last] > 1) { lens[last]--; endBeats += B; }
+    else if (bridgeMeter && !bridgeDown) bridgeDown = true;
+    else if (longBar) longBar = false;
+    else break;
+  }
 
   // A key change up for the last chorus, now and then.
   // Not for a song's only chorus: there's nothing to lift it from.
@@ -585,10 +706,10 @@ function composeIn(plan, roleOf, meter) {
     let beats = lens[i] * B, own = null, extraFrom = null, bars = lens[i];
     if (change?.kind === 'bridge' && kind === 'bridge') {
       own = change.meter;
-      bars = Math.max(4, Math.round(lens[i] * B / own.beats / 4) * 4);
+      bars = bridgeBars(lens[i]);
       beats = bars * own.beats;
       changed = true;
-    } else if (change && change.kind !== 'bridge' && next === 'chorus' && CHANGE_BEFORE.has(kind) && lens[i] >= 2) {
+    } else if ((change?.kind === 'short' || longBar) && before(kind, i)) {
       if (change.kind === 'short') beats -= 2;
       else { extraFrom = at + beats; beats += 2; bars += 1; }
       changed = true;
@@ -615,7 +736,7 @@ function composeIn(plan, roleOf, meter) {
       hook: !!k.hook,
       shift,
       // Transitions
-      fill:     !!next && form !== 'ambient',                         // drum fill on the last bar
+      fill:     (!!next || struck) && form !== 'ambient',             // drum fill on the last bar
       gap:      kind === 'build' && next === 'drop' ? gap : 0,        // silence before the drop
       swell:    (next === 'chorus' || next === 'swell') && kind !== 'chorus',
       impact:   kind === 'drop' || (kind === 'chorus' && final),
@@ -632,20 +753,21 @@ function composeIn(plan, roleOf, meter) {
   // A fill lands on a crash.
   for (let i = 1; i < sections.length; i++) sections[i].crash ||= sections[i - 1].fill;
 
-  // The end: the tonic, held. A change of meter's beats come off its hold, as far as
-  // they can, so the song is still its length.
+  // The end: the tonic, held (or struck: see ENDINGS). A change of meter's beats
+  // come off its hold, as far as they can, so the song is still its length.
   const endHeld = Math.max(hold, endBeats - (at - lens.reduce((a, n) => a + n, 0) * B));
+  const close = struck ? 'button' : 'end';
   sections.push({
-    kind: 'end', label: KINDS.end.label, n: 1, start: at, beats: changed ? endHeld : endBeats, meter: null, bar0: barsSoFar, extraFrom: null,
-    energy: KINDS.end.energy, prog: writing ? [lastTonic(progs.main)] : [0], colours: writing ? null : [1], roles: RECIPES.end(r), hook: false, shift,
+    kind: 'end', label: KINDS[close].label, n: 1, start: at, beats: changed ? endHeld : endBeats, meter: null, bar0: barsSoFar, extraFrom: null,
+    energy: KINDS[close].energy, prog: writing ? [lastTonic(progs.main)] : [0], colours: writing ? null : [1], roles: RECIPES[close](r), hook: false, shift,
     line: null, hookLine: null, counter: null, turn: null,
-    fill: false, gap: 0, swell: false, impact: false, downlift: false, crash: false,
+    fill: false, gap: 0, swell: false, impact: false, downlift: false, crash: struck,
   });
   at += changed ? endHeld : endBeats;
 
   // Exactly its length, unless even its shortest form is longer.
-  const seconds = Math.max(target, LOOKAHEAD + at * spb + RING);
-  const song = { seed, form, sections, end: at, tempo: plan.state.tempo, target, seconds,
+  const seconds = Math.max(target, LOOKAHEAD + at * spb + ring);
+  const song = { seed, form, ending, sections, end: at, tempo: plan.state.tempo, target, seconds,
     ring: seconds - LOOKAHEAD - at * spb, meter, change: changed ? change : null };
   arrange(song, plan, roleOf);
   return song;

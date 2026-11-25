@@ -5,7 +5,7 @@ import { harmony } from './harmony.js';
 import { logChange } from './notes.js';
 import { transport } from './transport.js';
 import { ensemble } from './phrase.js';
-import { song, composeSong, arrange } from './song.js';
+import { song, composeSong, arrange, shortestOf } from './song.js';
 import { barBeats, barOrigin } from './meter.js';
 import { lines } from './lines.js';
 import { languageOf, intervalsFor, LANGUAGE_NAMES } from './language.js';
@@ -118,6 +118,8 @@ const roleOf = name => ALL_VOICES.find(v => v.name === name)?.role ?? null;
 
 // The song a plan describes, without playing it: for its length and sections.
 export const songFor = plan => composeSong(plan, roleOf);
+// The shortest the song a plan describes can be, in whole seconds (see shortestOf).
+export const shortestFor = plan => shortestOf(plan, roleOf);
 
 export function setActiveVoices(voices) {
   activeVoices = voices;
@@ -292,7 +294,10 @@ function conduct(now, skipBass) {
 
 function onBeat(b) {
   if (b === song.current.end) {
-    // Over: nobody starts another note, and long notes (the drone) let go.
+    // Over: nobody starts another note, and long notes (the drone) let go. A song
+    // that ends on a stop lets go of everything: the band has stopped, and only
+    // the room rings.
+    if (song.current.ending === 'stop') for (const v of sounding(false).keys()) v.release(transport.timeAt(b));
     setActiveVoices([]);
     songBass = false;
     ensemble.hold = false;
