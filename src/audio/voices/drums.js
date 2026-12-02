@@ -941,6 +941,12 @@ const STYLES = {
     gsnare: '....x.......x...',
     hat:    'xgxgxgxgxgxgxgxg',
     ohat:   '..o.......o.....' } },
+  // Pop-punk: the skate beat, a drummer flat out at 160 to 200: the kick on every
+  // beat, the snare on every off-beat between, eighths on the hat, a crash to open.
+  punk: { acoustic: true, dance: true, bpm: [140, 210], human: true, fill: 'snare', tracks: {
+    kick:  'x...x...x...x...',
+    snare: '..x...x...x...x.',
+    hat:   'x.o.x.o.x.o.x.o.' } },
   // Chiptune: the chip kit (see chipKick) as a rock band's drummer would play it: the
   // kick on one and pushed into three, the noise snare on two and four, eighth hats
   // and an open hat into the next bar; fills on the noise snare or rolling down the

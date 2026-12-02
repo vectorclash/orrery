@@ -144,7 +144,7 @@ const LANGUAGES = {
     idioms: { axis: 3, vamp: 2, descent: 2, cadence: 2, circle: 1, turn: 1, drone: 1 },
     colours: { '': 4, 7: 2, add9: 1, sus4r: 1, 9: 1 }, pace: 'lilt', same: 0.5, pedal: 0.15, inv: 0.2,
     hook: { kinds: { riff: 1, topline: 1 }, riff: [...CLAVE, ...HYPNO], topline: LYRIC, range: [7, 14], off: 0.25 },
-    voices: ['melody', 'monolead', 'mallet', 'kalimba', 'flute', 'vibraphone', 'arpeggio', 'sawpluck', 'vox', 'clavinet', 'brass', 'sitar', 'cowbell', 'chip', 'chiparp', 'harp', 'glass', 'bell', 'texture'],
+    voices: ['melody', 'monolead', 'mallet', 'kalimba', 'flute', 'vibraphone', 'arpeggio', 'sawpluck', 'vox', 'clavinet', 'brass', 'sitar', 'cowbell', 'chip', 'chiparp', 'leadgtr', 'fmlead', 'harp', 'glass', 'bell', 'texture'],
   },
   // ─── Electronic ─────────────────────────────────────────────────────────────
   'DEEP HOUSE': {
@@ -372,6 +372,33 @@ const LANGUAGES = {
     hook: { kinds: { topline: 3, riff: 2 }, riff: [...DRIVE, 'climb', 'gallop', 'eighths'], topline: [...LYRIC, 'bop1'], range: [9, 16], off: 0.15 },
     voices: ['chip', 'chiparp', 'arpeggio', 'sawpluck', 'monolead'],
   },
+  // Four chords on distorted guitars, a few going round for the verse and the chorus,
+  // the Mixolydian's flat seventh now and then, a riff or a tune you can shout.
+  'ROCK': {
+    idioms: { axis: 4, cadence: 3, vamp: 2, descent: 1 }, colours: { '': 6, sus4r: 1, add9: 1 }, pace: 'even', same: 0.5, pedal: 0.1, inv: 0.15,
+    hook: { kinds: { topline: 3, riff: 2 }, riff: [...DRIVE, 'hit', 'line3'], topline: LYRIC, range: [7, 14], off: 0.2 },
+    voices: ['leadgtr', 'melody', 'brass', 'monolead'],
+  },
+  // The same four chords, faster: I–V–vi–IV above all, a tune for a crowd to sing.
+  'POP-PUNK': {
+    idioms: { axis: 6, cadence: 2, vamp: 1 }, colours: { '': 7, sus4r: 1 }, pace: 'even', same: 0.55, pedal: 0.1, inv: 0.1,
+    hook: { kinds: { topline: 4, riff: 1 }, riff: DRIVE, topline: LYRIC, range: [7, 12], off: 0.15 },
+    voices: ['leadgtr', 'melody', 'chip', 'monolead'],
+  },
+  // Pop turned up past where it breaks: bright loops in sevenths and ninths, a sweet,
+  // high, tuned vocal hook that leaps, over a clipped 808.
+  'HYPERPOP': {
+    idioms: { axis: 5, cadence: 2, circle: 1, vamp: 1 }, colours: { '': 3, add9: 2, 7: 1, sus2: 1 }, pace: 'lilt', same: 0.5, pedal: 0.1, inv: 0,
+    hook: { kinds: { topline: 3, riff: 2 }, riff: [...DRIVE, 'tresillo', 'push'], topline: LYRIC, range: [9, 16], off: 0.2 },
+    voices: ['vox', 'chip', 'sawpluck', 'leadgtr'],
+  },
+  // City pop slowed down and played off a worn tape: major sevenths and ninths going
+  // round, a loop that doesn't need to end, a line that drifts.
+  'VAPORWAVE': {
+    idioms: { turn: 5, vamp: 3, circle: 2, axis: 1 }, colours: { 7: 4, 9: 4, 6: 1 }, pace: 'long', same: 0.8, pedal: 0.1, inv: 0.1,
+    hook: { kinds: { topline: 2, riff: 2 }, riff: ['push', 'hit', 'slow4', 'lope'], topline: [...SLOW, ...LYRIC], range: [7, 12], off: 0.25 },
+    voices: ['fmlead', 'vox', 'brass', 'melody', 'vibraphone'],
+  },
 };
 
 // ─── Melodic intervals (composer 3) ───────────────────────────────────────────
@@ -436,6 +463,10 @@ const INTERVALS = {
   'NEW WAVE':       { moves: [10, 45, 22, 13, 10], range: [7, 14],  span: [5, 7] },
   // Runs up and down the scale, arpeggios through the chord, and the octave leap.
   'CHIPTUNE':       { moves: [8,  40, 24, 14, 14], range: [9, 16],  span: [6, 8] },
+  'ROCK':           { moves: [15, 45, 22, 12, 6],  range: [7, 14],  span: [5, 7] },
+  'POP-PUNK':       { moves: [18, 50, 20, 9,  3],  range: [5, 12],  span: [4, 6] },
+  'HYPERPOP':       { moves: [10, 32, 22, 20, 16], range: [9, 17],  span: [6, 8] },
+  'VAPORWAVE':      { moves: [10, 48, 24, 12, 6],  range: [7, 12],  span: [5, 6], approach: 0.15 },
 };
 
 // A language's melodic intervals, for a composer that has them. Composer 4 is strict
@@ -454,7 +485,7 @@ export function intervalsFor(name, composer) {
 // jazz standard, on a dance record. A half-diminished chord and the dominant it leads to
 // belong to a few languages; the others get their richness from diatonic sevenths and
 // ninths, which is what that song's Rhodes was doing all along.
-const KEEPS_JAZZ = new Set(['ANY', 'JAZZ', 'LO-FI', 'BLUES', 'ORCH', 'EPIC', 'DARK', 'BOSSA NOVA', 'CITY POP', 'GOSPEL', 'SOUL']);
+const KEEPS_JAZZ = new Set(['ANY', 'JAZZ', 'LO-FI', 'BLUES', 'ORCH', 'EPIC', 'DARK', 'BOSSA NOVA', 'CITY POP', 'GOSPEL', 'SOUL', 'VAPORWAVE']);
 const isJazz = skeleton => /m7b5|\^o/.test(skeleton);
 // What `turn` offers without them, by mode. (Only Aeolian's needs replacing: the others'
 // turnarounds have no half-diminished chord to lose.)
@@ -477,7 +508,7 @@ const REVISIONS = {
 const OUTSIDE = {
   'JAZZ': 'free', 'BLUES': 'free', 'FUNK': 'free', 'BOSSA NOVA': 'free',
   'ORCH': 'dominant', 'EPIC': 'dominant', 'FOLK': 'dominant', 'DARK': 'dominant', 'ANY': 'dominant',
-  'SOUL': 'dominant', 'GOSPEL': 'dominant', 'CITY POP': 'dominant',
+  'SOUL': 'dominant', 'GOSPEL': 'dominant', 'CITY POP': 'dominant', 'VAPORWAVE': 'dominant',
 };
 
 function allowed(token, scaleName, lang) {
@@ -501,6 +532,7 @@ export const LANGUAGE_NAMES = [
   'AMBIENT', 'DARK', 'JAZZ', 'ORCH', 'ZEN', 'BLUES', 'FOLK', 'DREAM', 'FUNK', 'EPIC',
   'BOSSA NOVA', 'REGGAE', 'HOUSE', 'TRIP-HOP', 'RAGA', 'JUNGLE', 'SOUL', 'DUBSTEP', 'PHONK', 'CITY POP',
   'HARDSTYLE', 'GOSPEL', 'NEW WAVE', 'CHIPTUNE',
+  'ROCK', 'POP-PUNK', 'HYPERPOP', 'VAPORWAVE',
 ];
 
 export const languageOf = name => LANGUAGES[name] ?? LANGUAGES.ANY;

@@ -12,6 +12,7 @@ import {
   junoVoice, solinaVoice, synthbrassVoice, monoleadVoice,
   stabVoice, voxVoice, sawpluckVoice, guitarVoice,
   pianoVoice, epianoVoice, cowbellVoice, chipVoice, chiparpVoice,
+  rockgtrVoice, leadgtrVoice, fmleadVoice,
   activeVoices, eraTimer, ERA_DURATION, requestEra, eraDue, eraBegan, changeLandsAt,
   songFor, shortestFor, songOver, unloadSong, resumeSession, setSongFeel, rearrangeSong, setSongLevels,
 } from './audio/scheduler.js';
@@ -33,17 +34,17 @@ import { mirrors, useSymmetry } from './visuals/mirrors.js';
 const ROOT_NAMES   = ['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
 const SCALE_LABELS = ['AEOLIAN','DORIAN','PHRYGIAN','PENT MINOR','PENT MAJOR','LYDIAN','MIXOLYDIAN','MAJOR'];
 
-const BASS_SUBTYPES  = ['sub','plucked','walking','synth','rumble','deep','acid','rolling','disco','808','reese','log','wobble','slap','chip'];
+const BASS_SUBTYPES  = ['sub','plucked','walking','synth','rumble','deep','acid','rolling','disco','808','reese','log','wobble','slap','chip','fm'];
 const DRUMS_SUBTYPES = [
   'minimal','four_four','house','funk','boombap','breakbeat','jungle','garage','trap','halftime',
   'shuffle','swing','brushes','bossanova','reggae','dembow','afro','cinematic','ghost',
   'synthwave','outrun','deep_house','techno','trance','big_room',
   'disco','afro_house','amapiano','afrobeats','dnb','drill',
-  'onedrop','steppers','motown','gospel','tabla','dubstep','phonk','hardstyle','newwave','chip',
+  'onedrop','steppers','motown','gospel','tabla','dubstep','phonk','hardstyle','newwave','chip','punk',
 ];
 const BASS_LABELS    = {
   sub:'SUB', plucked:'PLUCK', walking:'WALK', synth:'SYNTH', rumble:'RUMBLE', deep:'DEEP', acid:'ACID', rolling:'ROLLING',
-  disco:'DISCO', '808':'808', reese:'REESE', log:'LOG DRUM', wobble:'WOBBLE', slap:'SLAP', chip:'CHIP',
+  disco:'DISCO', '808':'808', reese:'REESE', log:'LOG DRUM', wobble:'WOBBLE', slap:'SLAP', chip:'CHIP', fm:'FM',
 };
 const DRUMS_LABELS   = {
   minimal:'MINIMAL', four_four:'4/4', house:'HOUSE', funk:'FUNK', boombap:'BOOM BAP', breakbeat:'BREAK',
@@ -53,7 +54,7 @@ const DRUMS_LABELS   = {
   deep_house:'DEEP HOUSE', techno:'TECHNO', trance:'TRANCE', big_room:'BIG ROOM',
   disco:'DISCO', afro_house:'AFRO HOUSE', amapiano:'AMAPIANO', afrobeats:'AFROBEATS', dnb:'D&B', drill:'DRILL',
   onedrop:'ONE DROP', steppers:'STEPPERS', motown:'MOTOWN', gospel:'GOSPEL 12/8', tabla:'TABLA',
-  dubstep:'DUBSTEP', phonk:'PHONK', hardstyle:'HARDSTYLE', newwave:'NEW WAVE', chip:'CHIP',
+  dubstep:'DUBSTEP', phonk:'PHONK', hardstyle:'HARDSTYLE', newwave:'NEW WAVE', chip:'CHIP', punk:'PUNK',
 };
 
 const SIMPLE_VOICES = [
@@ -92,6 +93,9 @@ const SIMPLE_VOICES = [
   { key:'cowbell',    voice:cowbellVoice },
   { key:'chip',       voice:chipVoice,       label:'CHIP LEAD' },
   { key:'chiparp',    voice:chiparpVoice,    label:'CHIP ARP' },
+  { key:'rockgtr',    voice:rockgtrVoice,    label:'ROCK GUITAR' },
+  { key:'leadgtr',    voice:leadgtrVoice,    label:'LEAD GUITAR' },
+  { key:'fmlead',     voice:fmleadVoice,     label:'FM LEAD' },
 ];
 const voiceLabel = ({ key, label }) => label ?? key.toUpperCase();
 // A share link only carries the instruments listed in ALL_INST_KEYS, so one
@@ -626,12 +630,12 @@ function makeCheckbox(key, label, exclusiveKeys = null) {
 const DRUM_GROUPS = [
   ['ELECTRONIC DRUMS', ['house','deep_house','disco','afro_house','amapiano','techno','trance','big_room','garage',
                         'breakbeat','jungle','dnb','dubstep','hardstyle','trap','drill','phonk','halftime','boombap','dembow','afrobeats','synthwave','outrun','newwave','chip']],
-  ['CLASSIC DRUMS',    ['four_four','funk','motown','shuffle','gospel','swing','brushes','bossanova','onedrop','steppers','reggae','afro','tabla','cinematic','minimal','ghost']],
+  ['CLASSIC DRUMS',    ['four_four','punk','funk','motown','shuffle','gospel','swing','brushes','bossanova','onedrop','steppers','reggae','afro','tabla','cinematic','minimal','ghost']],
 ];
 const VOICE_GROUPS = [
   ['PADS & CHORDS', ['pad','strings','choir','organ','drone','supersaw','juno','solina','synthbrass']],
-  ['LEADS',         ['melody','flute','brass','sitar','vibraphone','monolead','vox','cowbell','chip']],
-  ['RHYTHM',        ['arpeggio','chiparp','piano','rhodes','epiano','clavinet','harp','pluck','kalimba','mallet','stab','sawpluck','guitar']],
+  ['LEADS',         ['melody','flute','brass','sitar','vibraphone','monolead','vox','cowbell','chip','fmlead','leadgtr']],
+  ['RHYTHM',        ['arpeggio','chiparp','piano','rhodes','epiano','clavinet','harp','pluck','kalimba','mallet','stab','sawpluck','guitar','rockgtr']],
   ['AIR',           ['bell','glass','texture']],
 ];
 // Anything added to the instrument lists but not to a group above still shows,

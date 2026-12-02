@@ -38,12 +38,13 @@ const VOICE_NAMES = {
   sawpluck: 'saw pluck', guitar: 'disco rhythm guitar',
   piano: 'piano', epiano: 'FM electric piano', cowbell: 'cowbell lead',
   chip: 'chiptune lead', chiparp: 'chiptune arpeggio',
+  rockgtr: 'distorted rhythm guitar', leadgtr: 'lead guitar', fmlead: 'FM brass lead',
 };
 const BASS_NAMES = {
   sub: 'sub bass', plucked: 'plucked bass', walking: 'walking bass', synth: 'synth bass', rumble: 'rumble bass',
   deep: 'deep house bass', acid: 'acid bass', rolling: 'rolling bass', disco: 'disco bass', '808': '808 bass',
   reese: 'reese bass', log: 'log drum', wobble: 'wobble bass', slap: 'slap bass',
-  chip: 'chiptune bass',
+  chip: 'chiptune bass', fm: 'FM bass',
 };
 // Each drum pattern by name, and the genre it says the song is (a tag), if it says one.
 const DRUMS = {
@@ -60,6 +61,7 @@ const DRUMS = {
   onedrop: ['one drop', 'reggae'], steppers: ['steppers', 'dub'], motown: ['motown', 'soul'], gospel: ['gospel', 'gospel'],
   tabla: ['tabla', 'raga'], dubstep: ['dubstep', 'dubstep'], phonk: ['phonk', 'phonk'], hardstyle: ['hardstyle', 'hardstyle'],
   newwave: ['new wave', 'new wave'], chip: ['chiptune', 'chiptune'],
+  punk: ['skate beat', 'pop punk'],
 };
 // What a video style says of the music (see STYLE_ABOUT in catalog.js).
 const STYLE_GENRES = {
@@ -431,6 +433,21 @@ const VOICE_FACTS = {
     'This chord is played sixty notes a second. Please do not try to count them.',
     'The chip arpeggio was invented because there were not enough channels. There are now, and it has refused to stop.',
   ],
+  rockgtr: [
+    'This guitar has been turned up until it broke. That is the sound it makes now.',
+    'There are two of these guitars, one on each side. They have never met.',
+    'A power chord has no third. It was not needed, and was asked to wait outside.',
+  ],
+  leadgtr: [
+    'The lead guitar bends its strings to reach a note. The strings have agreed to this.',
+    'This guitar is playing a solo. It would like you to watch.',
+    'The lead guitar sustains for a long time, because it is very loud and does not know how to stop.',
+  ],
+  fmlead: [
+    'FM stands for frequency modulation. It does not stand for anything else, though it has been asked.',
+    'This brass is made of two sine waves arguing. The louder they argue, the brighter it gets.',
+    'The FM lead played the music for a great many games in 1991. It still remembers every level.',
+  ],
   guitar: [
     'The disco guitar is played very quickly, so that the dancers do not fall over.',
     'This guitar is played mostly with the wrist, which is what wrists are for.',
@@ -438,6 +455,11 @@ const VOICE_FACTS = {
   ],
 };
 const BASS_FACTS = {
+  fm: [
+    'The FM bass is two sine waves, one wobbling the other. It is a very small orchestra.',
+    'This bass twangs at the start of every note. It does this on purpose.',
+    'The FM bass was the sound of 1989. It has stayed in 1989, where it is happy.',
+  ],
   chip: [
     'The chip bass has no volume knob. It is either on, or it is not.',
     'This bass is made of thirty-two small steps. It has never once tripped.',
@@ -787,7 +809,7 @@ function character(p, genre) {
 }
 // The instruments you'd notice first, most first; a bass counts when it's a
 // sound of its own (the log drum, the 808), not just the low end.
-const FEATURED = ['cowbell', 'chip', 'chiparp', 'guitar', 'sitar', 'piano', 'epiano', 'kalimba', 'harp', 'flute', 'choir', 'vox', 'mallet', 'vibraphone',
+const FEATURED = ['cowbell', 'chip', 'chiparp', 'leadgtr', 'rockgtr', 'fmlead', 'guitar', 'sitar', 'piano', 'epiano', 'kalimba', 'harp', 'flute', 'choir', 'vox', 'mallet', 'vibraphone',
   'clavinet', 'rhodes', 'organ', 'brass', 'synthbrass', 'strings', 'supersaw', 'monolead', 'sawpluck', 'stab',
   'bell', 'pluck', 'arpeggio', 'juno', 'solina', 'glass', 'pad', 'melody', 'texture', 'drone'];
 const TITLE_NAMES = {
@@ -796,8 +818,9 @@ const TITLE_NAMES = {
   arpeggio: 'Arpeggios', juno: 'Analogue Pads', solina: 'String Machine', glass: 'Glass Harmonica', pad: 'Pads',
   melody: 'Soft Lead', texture: 'Shimmer', supersaw: 'Supersaws', drone: 'Drone',
   epiano: 'FM Piano', chip: 'Chip Lead', chiparp: 'Chip Arps',
+  rockgtr: 'Distorted Guitars', leadgtr: 'Lead Guitar', fmlead: 'FM Brass',
 };
-const FEATURED_BASS = { log: 'Log Drum', '808': '808s', acid: 'Acid Bass', reese: 'Reese Bass', walking: 'Walking Bass', disco: 'Disco Bass', wobble: 'Wobble Bass', slap: 'Slap Bass', chip: 'Chip Bass' };
+const FEATURED_BASS = { log: 'Log Drum', '808': '808s', acid: 'Acid Bass', reese: 'Reese Bass', walking: 'Walking Bass', disco: 'Disco Bass', wobble: 'Wobble Bass', slap: 'Slap Bass', chip: 'Chip Bass', fm: 'FM Bass' };
 // A genre as a title has it: UK Garage, Drum and Bass.
 const titleCase = g => g.split(' ').map(w => (w === 'uk' ? 'UK' : w === 'and' ? 'and' : cap(w))).join(' ');
 

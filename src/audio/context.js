@@ -305,7 +305,7 @@ const VOICE_PAN = {
   brass: 0.3, vibraphone: 0.45, clavinet: -0.5, sitar: 0.5, kalimba: -0.35,
   synthbrass: -0.25, monolead: 0.15, // juno and solina are centred: their chorus spreads them
   stab: -0.2, vox: 0.25, sawpluck: 0.35, guitar: 0.4,
-  cowbell: 0.3, chip: 0.1, chiparp: -0.4, // the piano places its own notes across the field; the FM piano's chorus spreads it
+  cowbell: 0.3, chip: 0.1, chiparp: -0.4, leadgtr: 0.12, fmlead: -0.15, // the rock guitar is double-tracked, a take each side // the piano places its own notes across the field; the FM piano's chorus spreads it
   'kit:hat': 0.3, 'kit:ride': -0.35, 'kit:crash': -0.25, 'kit:tomHi': -0.3,
   'kit:tomLo': 0.3, 'kit:perc': -0.4, 'kit:shaker': 0.45, 'kit:rim': 0.12, 'kit:tamb': -0.45,
 };
@@ -317,7 +317,7 @@ const VOICE_PAN = {
 // ensemble reads in depth, not just side to side.
 const VOICE_DISTANCE = {
   arpeggio: 3, harp: 3, pluck: 3, kalimba: 3, mallet: 3, clavinet: 3, rhodes: 3, vibraphone: 3, organ: 3,
-  stab: 3, sawpluck: 3, vox: 3, guitar: 3, piano: 3, epiano: 3, chiparp: 3,
+  stab: 3, sawpluck: 3, vox: 3, guitar: 3, piano: 3, epiano: 3, chiparp: 3, rockgtr: 3,
   pad: 6, strings: 6, choir: 6, drone: 6, supersaw: 6, juno: 6, solina: 6, synthbrass: 6,
   texture: 6, glass: 6, bell: 6,
 };
@@ -333,8 +333,8 @@ const VOICE_DISTANCE = {
 const VOICE_LOW_CUT = {
   pad: 110, strings: 110, choir: 110, organ: 110, drone: 110, supersaw: 110, juno: 110, solina: 110, synthbrass: 110,
   arpeggio: 120, harp: 120, pluck: 120, kalimba: 120, mallet: 120, clavinet: 120, rhodes: 120,
-  stab: 120, sawpluck: 120, vox: 160, guitar: 160, piano: 110, epiano: 120, chiparp: 120,
-  melody: 140, flute: 140, brass: 140, sitar: 140, vibraphone: 140, monolead: 140, cowbell: 200, chip: 140,
+  stab: 120, sawpluck: 120, vox: 160, guitar: 160, piano: 110, epiano: 120, chiparp: 120, rockgtr: 100,
+  melody: 140, flute: 140, brass: 140, sitar: 140, vibraphone: 140, monolead: 140, cowbell: 200, chip: 140, leadgtr: 160, fmlead: 140,
   bell: 250, glass: 250, texture: 250,
 };
 const RUMBLE_CUT = 35;
@@ -550,6 +550,54 @@ export function noise(t, dur, at = random()) {
   src.start(t, at * NOISE_SECONDS);
   src.stop(t + dur);
   return src;
+}
+
+// ─── Tape ─────────────────────────────────────────────────────────────────────
+// The sound of a worn cassette, which is half of vaporwave (an old record slowed
+// down and dubbed off a tape) and some of lo-fi: the pitch of the whole mix drifting
+// slowly sharp and flat as the tape's speed wanders (wow, about half a cycle a
+// second, a sixth of a semitone either way), a faint fast shiver on top (flutter), the
+// top end gone soft, and the tape's gentle saturation. A delay whose time moves
+// bends the pitch of everything through it; the drift's oscillators start with the
+// context and run for good, so it never restarts. Two parallel paths, as the filter
+// sweep has (see sweepStage): straight through, or through the tape. At 0 nothing
+// goes through the tape, and the mix is exactly what it was.
+const TAPE = { VAPORWAVE: 1, 'LO-FI': 0.45 };
+export const tapeFor = language => TAPE[language] ?? 0;
+function tapeStage(ctx, from, into) {
+  const direct = ctx.createGain(), wet = ctx.createGain();
+  wet.gain.value = 0;
+  const delay = ctx.createDelay(0.05);
+  delay.delayTime.value = 0.008;
+  const wow = ctx.createOscillator(), wowDepth = ctx.createGain();
+  wow.frequency.value = 0.47; wowDepth.gain.value = 0;
+  const flutter = ctx.createOscillator(), flutterDepth = ctx.createGain();
+  flutter.frequency.value = 6.3; flutterDepth.gain.value = 0;
+  wow.connect(wowDepth); wowDepth.connect(delay.delayTime);
+  flutter.connect(flutterDepth); flutterDepth.connect(delay.delayTime);
+  wow.start(); flutter.start();
+  const soft = ctx.createBiquadFilter();
+  soft.type = 'lowpass'; soft.frequency.value = 20000; soft.Q.value = 0.5;
+  const sat = ctx.createWaveShaper();
+  sat.curve = SATURATION; sat.oversample = '2x';
+  from.connect(direct); direct.connect(into);
+  from.connect(delay); delay.connect(soft); soft.connect(sat); sat.connect(wet); wet.connect(into);
+  return { direct, wet, wowDepth, flutterDepth, soft, amount: 0 };
+}
+// Puts the tape at `amount` (0 off, 1 vaporwave's) from audio time `at`.
+export function setTape(amount, at) {
+  const tp = audio.tape;
+  if (!tp || tp.amount === amount) return;
+  tp.amount = amount;
+  const on = amount > 0 ? 1 : 0;
+  for (const [p, v] of [[tp.direct.gain, 1 - on], [tp.wet.gain, on]]) {
+    p.setValueAtTime(p.value, at);
+    p.linearRampToValueAtTime(v, at + 0.03);
+  }
+  // Wow: ±(2πf·d) in pitch, so 3.4 ms at 0.47 Hz is about ±1%, 17 cents.
+  tp.wowDepth.gain.setValueAtTime(0.0034 * amount, at);
+  tp.flutterDepth.gain.setValueAtTime(0.00004 * amount, at);
+  tp.soft.frequency.setValueAtTime(amount ? 20000 * (0.55 ** amount) : 20000, at);
 }
 
 // ─── Master helpers ───────────────────────────────────────────────────────────
@@ -918,7 +966,8 @@ export function initAudio(ctx = null) {
   audio.masterGain.connect(audio.mix);
   audio.reverbGain.connect(audio.mix);
   const image = stereoImage(audio.ctx, 120);
-  audio.mix.connect(image.input); image.output.connect(highpass);
+  audio.tape = tapeStage(audio.ctx, audio.mix, image.input);
+  image.output.connect(highpass);
   audio.width = {
     gain: image.width, mid: image.midMeter, side: image.sideMeter,
     m: new Float32Array(image.midMeter.fftSize), s: new Float32Array(image.sideMeter.fftSize),

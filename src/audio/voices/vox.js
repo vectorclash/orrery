@@ -50,8 +50,11 @@ function chop(t, midi, len, vowel, fall) {
 
   const src = gain(1);
   const saw = osc('sawtooth', hz, t, end);
+  // Hyperpop's vocal is pitched up and tuned hard: the throat a child's (formants
+  // a third higher), no vibrato, no waver, every note dead on its pitch.
+  const hyper = state.language === 'HYPERPOP';
   // A little vibrato on the longer chops, the way a held syllable wavers.
-  if (len > 0.25) lfo(5.5, hz * 0.012, t, end, 0.1, 0.1).connect(saw.frequency);
+  if (len > 0.25 && !hyper) lfo(5.5, hz * 0.012, t, end, 0.1, 0.1).connect(saw.frequency);
   if (fall) {
     saw.frequency.setValueAtTime(hz, t + len * 0.55);
     saw.frequency.exponentialRampToValueAtTime(hz * Math.pow(2, -2 / 12), t + len);
@@ -63,6 +66,7 @@ function chop(t, midi, len, vowel, fall) {
   const sum = gain(1);
   const { f, bw, lvl } = VOWELS[vowel];
   f.forEach((fc, i) => {
+    if (hyper) fc *= 1.3;
     const bp = filter('bandpass', fc, fc / bw[i]), g = gain(lvl[i] * 2.2);
     src.connect(bp); bp.connect(g); g.connect(sum);
   });

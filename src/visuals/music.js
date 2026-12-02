@@ -17,6 +17,7 @@ const ROLE = {
   juno: 'bed', solina: 'bed', synthbrass: 'bed',
   stab: 'motion', sawpluck: 'motion', vox: 'lead', guitar: 'motion',
   piano: 'motion', epiano: 'motion', cowbell: 'lead', chip: 'lead', chiparp: 'motion',
+  rockgtr: 'motion', leadgtr: 'lead', fmlead: 'lead',
   melody: 'lead', flute: 'lead', brass: 'lead', sitar: 'lead', vibraphone: 'lead', monolead: 'lead',
   arpeggio: 'motion', harp: 'motion', pluck: 'motion', kalimba: 'motion',
   mallet: 'motion', clavinet: 'motion', rhodes: 'motion',

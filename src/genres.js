@@ -15,7 +15,7 @@
 // before kits, a random pick drew from all 25 instruments evenly, and with
 // most of them acoustic, orchestral or folk, most rolls sounded old-fashioned.
 // (It was 3:1 with nine electronic genres; 2:1 with seventeen kept the same
-// share, about two thirds electronic, and with twenty-four of forty-one it's
+// share, about two thirds electronic, and with twenty-six of forty-five it's
 // about three quarters.) The UI lists them all together, A to Z.
 export const GENRES = [
   // ─── Electronic ─────────────────────────────────────────────────────────────
@@ -145,7 +145,25 @@ export const GENRES = [
   // drums, with a modern record's low end, width and room; bright keys, quick tempos.
   { name:'CHIPTUNE', electronic:true, scaleIdx:7, tempo:140, density:0.80, brightness:0.75, spaciousness:0.45, harmony:0.88, chord:4, room:'room', pump:0.25,
     bpm:[120,170], scales:[7,0,6,5],
-    kit:{ drums:['chip','chip','chip','newwave'], bass:['chip','chip','chip','synth'], cores:[['chip'],['chiparp','chiparp','arpeggio']], extra:['supersaw','sawpluck','glass','bell','juno','vox','chiparp'], extras:[0,2] } },
+    kit:{ drums:['chip','chip','chip','newwave'], bass:['chip','chip','fm','synth'], cores:[['chip','chip','fmlead'],['chiparp','chiparp','arpeggio']], extra:['supersaw','sawpluck','glass','bell','juno','vox','chiparp','rockgtr','leadgtr'], extras:[0,2] } },
+  // Guitars through amps: power chords double-tracked, a lead that bends and sings.
+  { name:'ROCK', scaleIdx:7, tempo:124, density:0.75, brightness:0.60, spaciousness:0.45, harmony:0.85, chord:4, room:'room',
+    bpm:[96,150], scales:[7,6,0,1],
+    kit:{ drums:['four_four','four_four','motown'], bass:['plucked'], cores:[['rockgtr'],['leadgtr','leadgtr','organ','melody']], extra:['organ','piano','leadgtr','strings','synthbrass','brass'], extras:[0,2] } },
+  // The skate beat flat out, eighth-note power chords, a tune for a crowd.
+  { name:'POP-PUNK', scaleIdx:7, tempo:172, density:0.85, brightness:0.70, spaciousness:0.35, harmony:0.88, chord:4, room:'room',
+    bpm:[150,200], scales:[7,0,6],
+    kit:{ drums:['punk','punk','four_four'], bass:['plucked'], cores:[['rockgtr'],['leadgtr','leadgtr','melody']], extra:['piano','strings','chip','synthbrass','glass'], extras:[0,1] } },
+  // Everything bright and too much: supersaws, chip sounds, a pitched-up vocal, a
+  // clipped 808, the trap kit at double speed.
+  { name:'HYPERPOP', electronic:true, scaleIdx:7, tempo:150, density:0.85, brightness:0.90, spaciousness:0.50, harmony:0.85, chord:4, room:'hall', pump:0.35,
+    bpm:[130,170], scales:[7,5,0],
+    kit:{ drums:['trap','drill','big_room','chip'], bass:['808','808','fm'], cores:[['supersaw','chip'],['vox','vox','sawpluck']], extra:['chiparp','glass','bell','rockgtr','piano','fmlead'], extras:[1,2] } },
+  // City pop slowed down off a worn tape (see tapeFor): the FM piano and pads, a
+  // slap or FM bass, the drum machines of the eighties at half the pace.
+  { name:'VAPORWAVE', electronic:true, scaleIdx:7, tempo:78, density:0.55, brightness:0.35, spaciousness:0.75, harmony:0.60, chord:8, room:'hall',
+    bpm:[62,92], scales:[7,5,1],
+    kit:{ drums:['synthwave','newwave','boombap','disco'], bass:['slap','fm','synth'], cores:[['epiano','epiano','rhodes'],['juno','solina','pad']], extra:['vox','fmlead','synthbrass','glass','vibraphone','strings'], extras:[1,2] } },
 ];
 
 // The genre a kit is from, for a song that doesn't say (a link from before languages, or

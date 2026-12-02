@@ -25,6 +25,8 @@ const CARRIERS = {
   monolead:   [72, 52, 91],
   cowbell:    [76, 60, 91],
   chip:       [76, 60, 93],
+  leadgtr:    [69, 52, 88],
+  fmlead:     [72, 52, 91],
   // Riff instruments
   mallet:     [67, 48, 84],
   kalimba:    [72, 55, 89],

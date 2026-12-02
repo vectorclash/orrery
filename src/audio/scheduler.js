@@ -1,4 +1,4 @@
-import { audio, beginSession, setEchoTime, setRoom, clearSpace, updateLowCuts, updateLevel, noteClock, gateGap, easeLevel, presetLevel } from './context.js';
+import { audio, beginSession, setEchoTime, setRoom, clearSpace, updateLowCuts, updateLevel, noteClock, gateGap, easeLevel, presetLevel, setTape, tapeFor } from './context.js';
 import { state, SCALE_NAMES, TICK_MS, LOOKAHEAD, ROOT_BASE_MIDI, rand, pick, beat, random, clamp } from '../state.js';
 import { seedStreams, reseedStreams, restream, newSeed, stream } from '../random.js';
 import { harmony } from './harmony.js';
@@ -48,6 +48,9 @@ import { epianoVoice }     from './voices/epiano.js';
 import { cowbellVoice }    from './voices/cowbell.js';
 import { chipVoice }       from './voices/chip.js';
 import { chiparpVoice }    from './voices/chiparp.js';
+import { rockgtrVoice }    from './voices/rockgtr.js';
+import { leadgtrVoice }    from './voices/leadgtr.js';
+import { fmleadVoice }     from './voices/fmlead.js';
 import { pumpVoice }       from './voices/pump.js';
 import { sweepVoice }      from './voices/sweep.js';
 
@@ -60,6 +63,7 @@ export {
   junoVoice, solinaVoice, synthbrassVoice, monoleadVoice,
   stabVoice, voxVoice, sawpluckVoice, guitarVoice,
   pianoVoice, epianoVoice, cowbellVoice, chipVoice, chiparpVoice,
+  rockgtrVoice, leadgtrVoice, fmleadVoice,
 };
 
 // ─── Orchestration ────────────────────────────────────────────────────────────
@@ -75,7 +79,7 @@ const ROLES = {
 };
 // The dance voices are chosen in Manual mode (or by a genre), not drawn into
 // Infinite mode's eras by role, so Infinite sounds as it always has.
-const DANCE_VOICES = [stabVoice, voxVoice, sawpluckVoice, guitarVoice, pianoVoice, epianoVoice, cowbellVoice, chipVoice, chiparpVoice];
+const DANCE_VOICES = [stabVoice, voxVoice, sawpluckVoice, guitarVoice, pianoVoice, epianoVoice, cowbellVoice, chipVoice, chiparpVoice, rockgtrVoice, leadgtrVoice, fmleadVoice];
 const ALL_VOICES = [bassVoice, drumsVoice, ...Object.values(ROLES).flat(), ...DANCE_VOICES];
 
 export let activeVoices = [];
@@ -495,6 +499,7 @@ export function tick({ skipBass = false, skipEvolve = false } = {}) {
   updateLowCuts(!skipBass && (!song.current || songBass));
   updateLevel();
   noteClock();
+  setTape(tapeFor(state.language), now);
   lastTickTime = now;
 
   letGoOfChanges(now, skipBass);

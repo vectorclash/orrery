@@ -20,7 +20,7 @@ const STYLES = ['sub', 'plucked', 'walking', 'synth', 'rumble'];
 // (GROOVE_STYLES) draw from their own block, so the first three's sequence of
 // draws is untouched by them.
 const FIRST_DANCE_STYLES = ['deep', 'acid', 'rolling'];
-const GROOVE_STYLES = ['disco', '808', 'reese', 'log', 'wobble', 'slap', 'chip'];
+const GROOVE_STYLES = ['disco', '808', 'reese', 'log', 'wobble', 'slap', 'chip', 'fm'];
 export const DANCE_STYLES = [...FIRST_DANCE_STYLES, ...GROOVE_STYLES];
 const LO = 26, HI = 59; // D1 … B3
 
@@ -132,6 +132,7 @@ const FIGURES_FOR = {
   BLUES: 'blues',
   REGGAE: 'reggae', 'BOSSA NOVA': 'bossa', SOUL: 'soul', GOSPEL: 'soul', 'CITY POP': 'funk',
   'TRIP-HOP': 'lofi', PHONK: 'lofi', DUBSTEP: 'lofi', RAGA: 'held', 'NEW WAVE': 'newwave', CHIPTUNE: 'newwave',
+  ROCK: 'newwave', 'POP-PUNK': 'newwave', VAPORWAVE: 'soul', HYPERPOP: 'newwave',
 };
 const figuresFor = language => FIGURES[FIGURES_FOR[language] ?? 'any'];
 // The same, written for the songs in 3/4 and 6/8 (see meter.js): two bars of twelve
@@ -242,7 +243,7 @@ const SYNTH_FOR = {
   AFROBEATS: 'afro', 'AFRO HOUSE': 'afro', AMAPIANO: 'afro', REGGAETON: 'afro',
   'LO-FI': 'lofi', TRAP: 'lofi',
   HOUSE: 'house', HARDSTYLE: 'house', 'CITY POP': 'disco', 'TRIP-HOP': 'lofi', PHONK: 'lofi', 'NEW WAVE': 'synthwave',
-  CHIPTUNE: 'synthwave',
+  CHIPTUNE: 'synthwave', ROCK: 'synthwave', 'POP-PUNK': 'synthwave', VAPORWAVE: 'disco', HYPERPOP: 'house',
 };
 const synthFiguresFor = language => SYNTH_FIGURES[SYNTH_FOR[language] ?? 'any'];
 let synthFigure = SYNTH_FIGURES.any[0];
@@ -401,7 +402,15 @@ const CHIP_PATTERNS = [
   'R.RRO.R.R.RRF.A.', // pushed sixteenths
   'R-.RO-.RR-.RO-.A', // the 3-3-2 with octaves
 ];
-const GROOVE_PATTERNS = { chip: CHIP_PATTERNS, disco: DISCO_PATTERNS, '808': PATTERNS_808, reese: REESE_PATTERNS, log: LOG_PATTERNS, wobble: WOBBLE_PATTERNS, slap: SLAP_PATTERNS };
+// FM (the 16-bit consoles, the late-eighties synths): a slap of a bass, busy and
+// syncopated, octaves and pushes, the lines of a platform game's second level.
+const FM_PATTERNS = [
+  'R.ROR.R.R.ROR.FA',
+  'R-.R.R.OR-.R.ROA',
+  'R..R..R.O..R.FR.',
+  'RRO.RRO.RRO.RFOA',
+];
+const GROOVE_PATTERNS = { fm: FM_PATTERNS, chip: CHIP_PATTERNS, disco: DISCO_PATTERNS, '808': PATTERNS_808, reese: REESE_PATTERNS, log: LOG_PATTERNS, wobble: WOBBLE_PATTERNS, slap: SLAP_PATTERNS };
 let groovePattern = null; // chosen at the first bar of a groove style
 let held808 = null;       // { midi, until } -- the 808 still sounding, for slides
 
@@ -717,6 +726,7 @@ function discoBass(t, midi, dur) {
 // 808: a sine with a fast pitch drop (the punch), saturated so it is heard on
 // a phone speaker, held for as long as the note. A note that follows one still
 // sounding glides up or down into its pitch -- the 808 slide.
+const HYPER_808 = 0.09;
 function bass808(t, midi, dur, fromMidi) {
   logNote('bass', t, midi, dur, 0.9);
   const hz = midiToHz(midi), end = t + dur + 0.15;
@@ -728,14 +738,21 @@ function bass808(t, midi, dur, fromMidi) {
     o.frequency.setValueAtTime(hz * 1.6, t);
     o.frequency.exponentialRampToValueAtTime(hz, t + 0.03);
   }
-  const drive = shaper(1.8);
-  const peak = 0.128; // level-matched to the other bass styles
+  // Hyperpop's 808 is clipped flat, a buzzing square of a bass you hear on a phone.
+  const hyper = state.language === 'HYPERPOP';
+  const drive = shaper(hyper ? 6 : 1.8);
+  const peak = hyper ? HYPER_808 : 0.128; // level-matched to the other bass styles
   const env = gain(0);
   env.gain.setValueAtTime(0, t);
   env.gain.linearRampToValueAtTime(peak, t + 0.004);
   env.gain.setTargetAtTime(peak * 0.7, t + 0.004, 0.35);
   env.gain.setTargetAtTime(0, t + dur, 0.04);
-  o.connect(drive); drive.connect(env); env.connect(voiceIn(audio.pumped));
+  if (hyper) {
+    const pre = gain(2.5), tone = filter('lowpass', 2400, 0.7);
+    o.connect(pre); pre.connect(drive); drive.connect(tone); tone.connect(env);
+  } else o.connect(drive);
+  if (!hyper) drive.connect(env);
+  env.connect(voiceIn(audio.pumped));
 }
 
 // Reese: two saws a few cents apart, beating slowly against each other (the
@@ -919,6 +936,28 @@ function chipBass(t, midi, dur) {
   o.connect(env); env.connect(drive); drive.connect(voiceIn(audio.pumped));
 }
 
+// FM bass: a sine carrier and a modulator at its own pitch whose depth starts high
+// and falls in a tenth of a second, the twang of a slapped string (or a thumbed
+// rubber band) over a round, pure note: the bass of the FM chips and of every late
+// eighties synth with one. Harder in a brighter mix. A little drive.
+const FM_LEVEL = 0.121; // level-matched (K-weighted) to the synth bass
+function fmBass(t, midi, dur) {
+  logNote('bass', t, midi, dur, 0.85);
+  const hz = midiToHz(midi), end = t + dur + 0.08;
+  const car = osc('sine', hz, t, end), mod = osc('sine', hz, t, end), amt = gain(0);
+  const index = hz * lerp(2.6, 4.2, state.brightness);
+  amt.gain.setValueAtTime(index, t);
+  amt.gain.setTargetAtTime(index * 0.22, t, 0.045);
+  mod.connect(amt); amt.connect(car.frequency);
+  const env = gain(0);
+  env.gain.setValueAtTime(0, t);
+  env.gain.linearRampToValueAtTime(FM_LEVEL, t + 0.002);
+  env.gain.setTargetAtTime(FM_LEVEL * 0.65, t + 0.002, 0.25);
+  env.gain.setTargetAtTime(0, t + dur, 0.02);
+  const drive = shaper(1.3);
+  car.connect(env); env.connect(drive); drive.connect(voiceIn(audio.pumped));
+}
+
 // ─── Scheduling ───────────────────────────────────────────────────────────────
 // A build's pedal (see BUILDS in song.js): the chord's root in the style's
 // own sound, coming in halfway on the beat and then in eighths for the last
@@ -938,6 +977,7 @@ function pedal(t, b, sec) {
   else if (style === 'wobble') dubBass(t, midi, dur, { sound: 'growl', rate: off ? 8 : 4 });
   else if (style === 'slap') slapBass(t, midi, dur, false);
   else if (style === 'chip') chipBass(t, midi, dur);
+  else if (style === 'fm') fmBass(t, midi, dur);
   else if (style === '808') bass808(t, midi, dur, null);
   else if (style === 'sub') subBass(t, midi, dur);
   else if (style === 'rumble') rumbleBass(t, midi, dur);
@@ -1028,6 +1068,7 @@ function play(t, b) {
     else if (style === 'log') logDrum(t, midi, beats * beat());
     else if (style === 'slap') slapBass(t, midi, beats * beat() * 0.7, ch === 'O');
     else if (style === 'chip') chipBass(t, midi, beats * beat() * 0.85);
+    else if (style === 'fm') fmBass(t, midi, beats * beat() * 0.85);
     else {
       // Slide from the 808 still sounding, if there is one and it is another note.
       const from = held808 && held808.until >= t - 1e-3 && held808.midi !== midi && random() < 0.6 ? held808.midi : null;

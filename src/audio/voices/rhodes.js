@@ -138,6 +138,7 @@ export const COMPS_FOR = {
   'LIQUID DNB': 'dnb', FUNK: 'funk', 'UK GARAGE': 'garage', 'NU-DISCO': 'disco', AFROBEATS: 'afro',
   'BOSSA NOVA': 'bossa', REGGAE: 'reggae', HOUSE: 'house', 'TRIP-HOP': 'lofi', JUNGLE: 'dnb',
   SOUL: 'soul', GOSPEL: 'gospel', 'CITY POP': 'citypop', DUBSTEP: 'dnb', PHONK: 'lofi',
+  VAPORWAVE: 'citypop',
 };
 // What a comp is drawn from: the old list for the first composer, note for note.
 const comps = () => (state.composer >= 2 ? GENRE_COMPS[COMPS_FOR[state.language] ?? 'jazz'] : COMPS);
