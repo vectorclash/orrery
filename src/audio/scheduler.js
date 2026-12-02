@@ -46,6 +46,8 @@ import { guitarVoice }     from './voices/guitar.js';
 import { pianoVoice }      from './voices/piano.js';
 import { epianoVoice }     from './voices/epiano.js';
 import { cowbellVoice }    from './voices/cowbell.js';
+import { chipVoice }       from './voices/chip.js';
+import { chiparpVoice }    from './voices/chiparp.js';
 import { pumpVoice }       from './voices/pump.js';
 import { sweepVoice }      from './voices/sweep.js';
 
@@ -57,7 +59,7 @@ export {
   vibraphoneVoice, clavinetVoice, sitarVoice, kalimbaVoice, supersawVoice,
   junoVoice, solinaVoice, synthbrassVoice, monoleadVoice,
   stabVoice, voxVoice, sawpluckVoice, guitarVoice,
-  pianoVoice, epianoVoice, cowbellVoice,
+  pianoVoice, epianoVoice, cowbellVoice, chipVoice, chiparpVoice,
 };
 
 // ─── Orchestration ────────────────────────────────────────────────────────────
@@ -73,7 +75,7 @@ const ROLES = {
 };
 // The dance voices are chosen in Manual mode (or by a genre), not drawn into
 // Infinite mode's eras by role, so Infinite sounds as it always has.
-const DANCE_VOICES = [stabVoice, voxVoice, sawpluckVoice, guitarVoice, pianoVoice, epianoVoice, cowbellVoice];
+const DANCE_VOICES = [stabVoice, voxVoice, sawpluckVoice, guitarVoice, pianoVoice, epianoVoice, cowbellVoice, chipVoice, chiparpVoice];
 const ALL_VOICES = [bassVoice, drumsVoice, ...Object.values(ROLES).flat(), ...DANCE_VOICES];
 
 export let activeVoices = [];

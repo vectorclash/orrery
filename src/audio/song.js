@@ -800,7 +800,7 @@ function assignLines(s, build, carriers, voices, B) {
 
 // Voices that can say what the chord is, for a section that would have nothing else
 // (see arrange).
-const CHORD_VOICES = new Set(['rhodes', 'stab', 'guitar', 'pluck', 'harp', 'arpeggio', 'piano', 'epiano']);
+const CHORD_VOICES = new Set(['rhodes', 'stab', 'guitar', 'pluck', 'harp', 'arpeggio', 'piano', 'epiano', 'chiparp']);
 
 // Which instruments play in each section: the recipe's count of each role,
 // taken from the plan's instruments in an order fixed for the song, and how

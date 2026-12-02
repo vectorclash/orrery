@@ -144,7 +144,7 @@ const LANGUAGES = {
     idioms: { axis: 3, vamp: 2, descent: 2, cadence: 2, circle: 1, turn: 1, drone: 1 },
     colours: { '': 4, 7: 2, add9: 1, sus4r: 1, 9: 1 }, pace: 'lilt', same: 0.5, pedal: 0.15, inv: 0.2,
     hook: { kinds: { riff: 1, topline: 1 }, riff: [...CLAVE, ...HYPNO], topline: LYRIC, range: [7, 14], off: 0.25 },
-    voices: ['melody', 'monolead', 'mallet', 'kalimba', 'flute', 'vibraphone', 'arpeggio', 'sawpluck', 'vox', 'clavinet', 'brass', 'sitar', 'cowbell', 'harp', 'glass', 'bell', 'texture'],
+    voices: ['melody', 'monolead', 'mallet', 'kalimba', 'flute', 'vibraphone', 'arpeggio', 'sawpluck', 'vox', 'clavinet', 'brass', 'sitar', 'cowbell', 'chip', 'chiparp', 'harp', 'glass', 'bell', 'texture'],
   },
   // ─── Electronic ─────────────────────────────────────────────────────────────
   'DEEP HOUSE': {
@@ -364,6 +364,14 @@ const LANGUAGES = {
     hook: { kinds: { topline: 1 }, riff: LYRIC, topline: [...LYRIC, ...SLOW], range: [7, 14], off: 0.2 },
     voices: ['vox', 'brass', 'melody', 'flute'],
   },
+  // Game music made into pop songs: bright four-chord loops and cadences that push
+  // home, chords that change every bar, and a lead that runs and leaps like a hero
+  // on a level: arpeggiated climbs, octave jumps, a riff answered by a tune.
+  'CHIPTUNE': {
+    idioms: { axis: 4, cadence: 3, circle: 2, descent: 2, vamp: 1 }, colours: { '': 5, add9: 1, sus4r: 1, 7: 1 }, pace: 'even', same: 0.45, pedal: 0.1, inv: 0.15,
+    hook: { kinds: { topline: 3, riff: 2 }, riff: [...DRIVE, 'climb', 'gallop', 'eighths'], topline: [...LYRIC, 'bop1'], range: [9, 16], off: 0.15 },
+    voices: ['chip', 'chiparp', 'arpeggio', 'sawpluck', 'monolead'],
+  },
 };
 
 // ─── Melodic intervals (composer 3) ───────────────────────────────────────────
@@ -426,6 +434,8 @@ const INTERVALS = {
   'HARDSTYLE':      { moves: [10, 35, 20, 22, 13], range: [9, 16],  span: [6, 8] },
   'GOSPEL':         { moves: [10, 55, 20, 10, 5],  range: [7, 14],  span: [5, 7], approach: 0.15 },
   'NEW WAVE':       { moves: [10, 45, 22, 13, 10], range: [7, 14],  span: [5, 7] },
+  // Runs up and down the scale, arpeggios through the chord, and the octave leap.
+  'CHIPTUNE':       { moves: [8,  40, 24, 14, 14], range: [9, 16],  span: [6, 8] },
 };
 
 // A language's melodic intervals, for a composer that has them. Composer 4 is strict
@@ -490,7 +500,7 @@ export const LANGUAGE_NAMES = [
   'UK GARAGE', 'LIQUID DNB', 'SYNTHWAVE', 'FUTURE BASS', 'TRAP', 'REGGAETON', 'AFROBEATS', 'LO-FI', 'ELEC',
   'AMBIENT', 'DARK', 'JAZZ', 'ORCH', 'ZEN', 'BLUES', 'FOLK', 'DREAM', 'FUNK', 'EPIC',
   'BOSSA NOVA', 'REGGAE', 'HOUSE', 'TRIP-HOP', 'RAGA', 'JUNGLE', 'SOUL', 'DUBSTEP', 'PHONK', 'CITY POP',
-  'HARDSTYLE', 'GOSPEL', 'NEW WAVE',
+  'HARDSTYLE', 'GOSPEL', 'NEW WAVE', 'CHIPTUNE',
 ];
 
 export const languageOf = name => LANGUAGES[name] ?? LANGUAGES.ANY;

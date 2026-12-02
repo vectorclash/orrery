@@ -24,6 +24,7 @@ const CARRIERS = {
   vibraphone: [72, 53, 89],
   monolead:   [72, 52, 91],
   cowbell:    [76, 60, 91],
+  chip:       [76, 60, 93],
   // Riff instruments
   mallet:     [67, 48, 84],
   kalimba:    [72, 55, 89],
@@ -32,6 +33,7 @@ const CARRIERS = {
   sawpluck:   [72, 50, 88],
   arpeggio:   [67, 40, 84],
   harp:       [67, 43, 86],
+  chiparp:    [72, 55, 88],
   // Air: long, ringing notes, so a busy line is thinned for them (see assignLines)
   bell:       [79, 60, 96],
   glass:      [76, 58, 94],

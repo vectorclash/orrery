@@ -15,7 +15,7 @@
 // before kits, a random pick drew from all 25 instruments evenly, and with
 // most of them acoustic, orchestral or folk, most rolls sounded old-fashioned.
 // (It was 3:1 with nine electronic genres; 2:1 with seventeen kept the same
-// share, about two thirds electronic, and with twenty-three of thirty-nine it's
+// share, about two thirds electronic, and with twenty-four of forty-one it's
 // about three quarters.) The UI lists them all together, A to Z.
 export const GENRES = [
   // ─── Electronic ─────────────────────────────────────────────────────────────
@@ -141,6 +141,11 @@ export const GENRES = [
   { name:'NEW WAVE', scaleIdx:0, tempo:128, density:0.72, brightness:0.60, spaciousness:0.55, harmony:0.85, chord:4, room:'hall',
     bpm:[112,150], scales:[0,7,1,6],
     kit:{ drums:['newwave','newwave','synthwave'], bass:['plucked','synth','synth'], cores:[['juno','solina','synthbrass','organ'],['pluck','pluck','guitar','arpeggio']], extra:['monolead','sawpluck','glass','vox','strings','epiano','bell'], extras:[1,2] } },
+  // Game music as pop: the sound chip's lead, chords and triangle bass over its noise
+  // drums, with a modern record's low end, width and room; bright keys, quick tempos.
+  { name:'CHIPTUNE', electronic:true, scaleIdx:7, tempo:140, density:0.80, brightness:0.75, spaciousness:0.45, harmony:0.88, chord:4, room:'room', pump:0.25,
+    bpm:[120,170], scales:[7,0,6,5],
+    kit:{ drums:['chip','chip','chip','newwave'], bass:['chip','chip','chip','synth'], cores:[['chip'],['chiparp','chiparp','arpeggio']], extra:['supersaw','sawpluck','glass','bell','juno','vox','chiparp'], extras:[0,2] } },
 ];
 
 // The genre a kit is from, for a song that doesn't say (a link from before languages, or

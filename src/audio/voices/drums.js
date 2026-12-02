@@ -5,6 +5,7 @@ import { seeded, hashSeed, restream, within, stream } from '../../random.js';
 import { song } from '../song.js';
 import { logHit } from '../notes.js';
 import { osc, gain, filter, send, perc, shaper } from '../synth.js';
+import { triangleWave, chipOsc, chipNoise, frames, decay } from '../chiptune.js';
 import { meter, FOUR, METER_DRUMS, barIndex, barStart } from '../meter.js';
 
 // ─── Kit ──────────────────────────────────────────────────────────────────────
@@ -410,6 +411,63 @@ const gtomLo  = (t, v) => drum(t, v, midiToHz(fold(state.rootMidi, 38, 49)), 'to
 const gtomMid = (t, v) => drum(t, v, midiToHz(fold(state.rootMidi + 7, 45, 56)), 'tomMid', 0.28, 0.1, 0.7);
 const gtomHi  = (t, v) => drum(t, v, midiToHz(fold(state.rootMidi + 12, 50, 61)), 'tomHi', 0.25, 0.1, 0.7);
 
+// ─── The chip kit ─────────────────────────────────────────────────────────────
+// Chiptune's drums: the sound chip's (see chiptune.js), the noise channel for the
+// snare, hats and crash, the triangle for the kick and toms, the volume stepping a
+// frame at a time. Under the kick, a sine's thump, as a producer would add: a
+// modern chip record has a low end the old consoles didn't.
+function chipKick(t, v) {
+  const o = chipOsc(triangleWave(), 330, t, t + 0.2), e = gain(0);
+  o.frequency.setValueAtTime(330, t);
+  o.frequency.exponentialRampToValueAtTime(48, t + 0.07);
+  frames(e.gain, t, [15, 13, 10, 7, 4, 2, 1, 0], v * 0.7);
+  o.connect(e); e.connect(out());
+  const sub = osc('sine', 150, t, t + 0.35), sE = gain(0);
+  sub.frequency.setValueAtTime(150, t);
+  sub.frequency.exponentialRampToValueAtTime(50, t + 0.05);
+  perc(sE.gain, t, v * 0.9, 0.55, 0.002);
+  sub.connect(sE); sE.connect(out());
+  const n = chipNoise(t, 0.03, 440000), nE = gain(0);
+  frames(nE.gain, t, [6, 2, 0], v * 0.5);
+  n.connect(nE); nE.connect(out());
+}
+// The noise snare: hiss stepping down over a fifth of a second, a triangle's
+// "pew" falling an octave under its first frames.
+function chipSnare(t, v) {
+  const n = chipNoise(t, 0.25, 28000), e = gain(0);
+  frames(e.gain, t, [15, 13, 11, 9, 8, 7, 6, 5, 4, 3, 2, 2, 1, 1, 0], v);
+  n.connect(e); e.connect(out());
+  const o = chipOsc(triangleWave(), 440, t, t + 0.08), oE = gain(0);
+  o.frequency.setValueAtTime(440, t);
+  o.frequency.exponentialRampToValueAtTime(180, t + 0.05);
+  frames(oE.gain, t, [15, 10, 5, 0], v * 1.4);
+  o.connect(oE); oE.connect(out());
+  send(e, audio.reverbSend, 0.12);
+}
+// Hats: the short mode's metallic ring, high; open, the long mode's hiss, held.
+function chipHat(t, v, open = false) {
+  const n = chipNoise(t, open ? 0.4 : 0.08, open ? 440000 : 223000, !open), e = gain(0);
+  frames(e.gain, t, open ? decay(12, 0, 2) : [12, 7, 3, 1, 0], v);
+  const hp = filter('highpass', 5000);
+  n.connect(hp); hp.connect(e); e.connect(out('hat'));
+}
+function chipCrash(t, v) {
+  const n = chipNoise(t, 1.2, 111000), e = gain(0), hp = filter('highpass', 2500);
+  frames(e.gain, t, decay(15, 0, 4), v);
+  n.connect(hp); hp.connect(e); e.connect(out('crash'));
+  send(e, audio.reverbSend, 0.25);
+}
+// Toms: the triangle diving from the note an octave up, tuned to the key.
+function chipTom(t, v, hz, piece) {
+  const o = chipOsc(triangleWave(), hz * 2, t, t + 0.3), e = gain(0);
+  o.frequency.setValueAtTime(hz * 2, t);
+  o.frequency.exponentialRampToValueAtTime(hz, t + 0.12);
+  frames(e.gain, t, [15, 14, 12, 10, 8, 6, 4, 3, 2, 1, 0], v);
+  o.connect(e); e.connect(out(piece));
+}
+const chipTomLo = (t, v) => chipTom(t, v, midiToHz(fold(state.rootMidi + 12, 45, 56)), 'tomLo');
+const chipTomHi = (t, v) => chipTom(t, v, midiToHz(fold(state.rootMidi + 19, 52, 63)), 'tomHi');
+
 // ─── The acoustic kit ─────────────────────────────────────────────────────────
 // The pieces above are a drum machine's: an oscillator and a burst of noise each,
 // the same at every level. That's the right kit for house or trap. Played by a
@@ -612,6 +670,10 @@ const KIT = {
   gtomHi:  [gtomHi,  0.22],
   tamb:    [tambourine, 0.09],
   khard:   [kickHard, 0.18],
+  // The chip kit, each level-matched (K-weighted) to the machine piece it plays.
+  ckick:   [chipKick, 0.43], csnare: [chipSnare, 0.065], chat: [(t, v) => chipHat(t, v), 0.021],
+  cohat:   [(t, v) => chipHat(t, v, true), 0.0115], ccrash: [chipCrash, 0.029],
+  ctomLo:  [chipTomLo, 0.65], ctomHi: [chipTomHi, 0.49],
   tNa:     [tablaNa, 0.25], tTin:  [tablaTin, 0.25], tTe:    [tablaTe, 0.2],  tGe:  [tablaGe, 0.22],
   // The acoustic kit, each level-matched (K-weighted) to the piece it stands in for.
   kickA:   [kickA,   0.365], snareA: [snareA, 0.175], hatA:    [(t, v, vel) => hatA(t, v, vel), 0.028],
@@ -635,6 +697,7 @@ const KIT = {
 //   rolls   — trap hi-hat rolls
 //   bpm     — tempo range the style suits (Infinite mode picks by tempo)
 //   acoustic — a drummer's kit, not a machine's (see ACOUSTIC)
+//   pieces  — what plays a track in this style instead of its own piece
 const VEL = { X: 1.15, x: 1, o: 0.62, g: 0.35, f: 0.15 };
 const SYNTH_FILLS = { gsnare: 2, gtom: 2, simmons: 1 };
 
@@ -878,6 +941,15 @@ const STYLES = {
     gsnare: '....x.......x...',
     hat:    'xgxgxgxgxgxgxgxg',
     ohat:   '..o.......o.....' } },
+  // Chiptune: the chip kit (see chipKick) as a rock band's drummer would play it: the
+  // kick on one and pushed into three, the noise snare on two and four, eighth hats
+  // and an open hat into the next bar; fills on the noise snare or rolling down the
+  // triangle toms. Its crash is the noise channel's too.
+  chip: { dance: true, bpm: [110, 175], fill: { chip: 2, ctom: 2 }, machine: true, pieces: { crash: 'ccrash' }, tracks: {
+    ckick:  'x.....x.x.....x.',
+    csnare: '....x.......x..?',
+    chat:   'x.o.x.o.x.o.x.o.',
+    cohat:  '..............o.' } },
   // Hardstyle: the kick (see kickHard) on every beat, and little else.
   hardstyle: { dance: true, bpm: [142, 158], fill: 'snare', machine: true, tracks: {
     khard: 'X...X...X...X...',
@@ -983,13 +1055,16 @@ const FILLS = {
     gsnare:  { 4: { gsnare: 'xoxX' }, 6: { gsnare: 'xoxoxX' }, 8: { gsnare: 'x.x.xoxX' } },
     gtom:    { 4: { gtomHi: 'xo..', gtomMid: '..x.', gtomLo: '...X' }, 6: { gtomHi: 'xo....', gtomMid: '..xo..', gtomLo: '....xX' }, 8: { gsnare: 'x.......', gtomHi: '..xo....', gtomMid: '....xo..', gtomLo: '......xX' } },
     simmons: { 4: { simHi: 'xx..', simMid: '..x.', simLo: '...x' }, 6: { simHi: 'xx....', simMid: '..xx..', simLo: '....xx' }, 8: { simHi: 'xxo.....', simMid: '...xxo..', simLo: '......xX' } },
+    // The chip kit's: the noise snare in sixteenths, or the triangle toms high to low.
+    chip:    { 4: { csnare: 'xoxX' }, 6: { csnare: 'xoxoxX' }, 8: { csnare: 'x.x.xoxX' } },
+    ctom:    { 4: { ctomHi: 'xx..', ctomLo: '..xX' }, 6: { ctomHi: 'xxo...', ctomLo: '...xxX' }, 8: { csnare: 'x.......', ctomHi: '.xxo....', ctomLo: '....xxxX' } },
   },
   12: {
     snare: { 3: { snare: 'gox' }, 6: { snare: 'gogoxX' } },
     tom:   { 3: { tomHi: 'xo.', tomLo: '..x' }, 6: { tomHi: 'xxo...', tomLo: '...xoX' } },
   },
 };
-const FILL_REPLACES = ['snare', 'gsnare', 'tomHi', 'tomLo', 'hat', 'ohat', 'ride', 'rim', 'clap'];
+const FILL_REPLACES = ['snare', 'gsnare', 'tomHi', 'tomLo', 'hat', 'ohat', 'ride', 'rim', 'clap', 'csnare', 'chat', 'cohat'];
 
 // ─── In a song ────────────────────────────────────────────────────────────────
 // A section of a song (see song.js) sets how much of the kit plays:
@@ -1001,14 +1076,14 @@ const FILL_REPLACES = ['snare', 'gsnare', 'tomHi', 'tomLo', 'hat', 'ohat', 'ride
 // section's last bar and a crash after it, a build's roll through its last
 // bars, faster and louder as it goes, played on the kit's own backbeat, kick
 // or percussion, and nothing at all in the silent beat before a drop.
-const PULSE   = new Set(['kick', 'k808', 'k909', 'khard', 'taiko', 'tGe', 'tNa', 'hat', 'ride', 'shaker', 'sweep', 'chick']);
+const PULSE   = new Set(['kick', 'k808', 'k909', 'khard', 'taiko', 'tGe', 'tNa', 'hat', 'ride', 'shaker', 'sweep', 'chick', 'ckick', 'chat']);
 const PART_LEVEL = { pulse: 0.75, light: 0.85, full: 1, roll: 1 }; // played softer in a verse, opened up in a chorus
-const ACCENTS = new Set(['ohat', 'crash', 'tamb', 'swish', 'bell', 'congaLo', 'congaHi']);
-const KICKS   = ['kick', 'k808', 'k909', 'khard', 'taiko'];
-const SNARES  = ['snare', 'gsnare', 'clap', 'rim', 'brush'];
+const ACCENTS = new Set(['ohat', 'crash', 'tamb', 'swish', 'bell', 'congaLo', 'congaHi', 'cohat']);
+const KICKS   = ['kick', 'k808', 'k909', 'khard', 'taiko', 'ckick'];
+const SNARES  = ['snare', 'gsnare', 'clap', 'rim', 'brush', 'csnare'];
 // What each kind of roll stops while it plays: the parts it takes over.
 const ROLLED  = {
-  backbeat: ['snare', 'gsnare', 'clap', 'rim', 'brush', 'tomHi', 'tomLo', 'simLo', 'simMid', 'simHi', 'gtomLo', 'gtomMid', 'gtomHi'],
+  backbeat: ['snare', 'gsnare', 'clap', 'rim', 'brush', 'tomHi', 'tomLo', 'simLo', 'simMid', 'simHi', 'gtomLo', 'gtomMid', 'gtomHi', 'csnare', 'ctomHi', 'ctomLo'],
   kick:     KICKS,
   perc:     ['congaLo', 'congaHi', 'tomLo', 'tomHi', 'bell'],
 };
@@ -1246,8 +1321,8 @@ function play(t, b) {
     if (!v) continue;
     if (off !== undefined) v *= CROSS_LEVEL;
     if (track !== 'crash' && sec) v *= PART_LEVEL[part];
-    const [fn, level] = KIT[(p.acoustic && ACOUSTIC[track]) || STRUCK[track] || track];
-    const scale = ['hat', 'ohat', 'ride', 'shaker', 'crash', 'swish', 'sweep', 'chick', 'tamb'].includes(track) ? bright : density;
+    const [fn, level] = KIT[p.pieces?.[track] || (p.acoustic && ACOUSTIC[track]) || STRUCK[track] || track];
+    const scale = ['hat', 'ohat', 'ride', 'shaker', 'crash', 'swish', 'sweep', 'chick', 'tamb', 'chat', 'cohat'].includes(track) ? bright : density;
     // A tuplet's hit falls between the grid's steps, at its own time, unswung.
     let at = off ? t + off * beat() : st;
     // A layer's hits draw (their feel, the sounds' own variation) from a stream of

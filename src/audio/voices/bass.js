@@ -5,6 +5,7 @@ import { logNote } from '../notes.js';
 import { harmony, bassRoot } from '../harmony.js';
 import { song } from '../song.js';
 import { osc, gain, filter, perc, ahr, lfo, pluckBuffer, playBuffer, shaper, settle } from '../synth.js';
+import { triangleWave, chipOsc, FPS } from '../chiptune.js';
 import { meter, isFour, barBeats, barIndex, inBar, step16, heldFor, toPulse } from '../meter.js';
 
 // ─── Bass ─────────────────────────────────────────────────────────────────────
@@ -19,7 +20,7 @@ const STYLES = ['sub', 'plucked', 'walking', 'synth', 'rumble'];
 // (GROOVE_STYLES) draw from their own block, so the first three's sequence of
 // draws is untouched by them.
 const FIRST_DANCE_STYLES = ['deep', 'acid', 'rolling'];
-const GROOVE_STYLES = ['disco', '808', 'reese', 'log', 'wobble', 'slap'];
+const GROOVE_STYLES = ['disco', '808', 'reese', 'log', 'wobble', 'slap', 'chip'];
 export const DANCE_STYLES = [...FIRST_DANCE_STYLES, ...GROOVE_STYLES];
 const LO = 26, HI = 59; // D1 … B3
 
@@ -130,7 +131,7 @@ const FIGURES_FOR = {
   ORCH: 'held', EPIC: 'held', AMBIENT: 'held', ZEN: 'held', DREAM: 'held', DARK: 'held',
   BLUES: 'blues',
   REGGAE: 'reggae', 'BOSSA NOVA': 'bossa', SOUL: 'soul', GOSPEL: 'soul', 'CITY POP': 'funk',
-  'TRIP-HOP': 'lofi', PHONK: 'lofi', DUBSTEP: 'lofi', RAGA: 'held', 'NEW WAVE': 'newwave',
+  'TRIP-HOP': 'lofi', PHONK: 'lofi', DUBSTEP: 'lofi', RAGA: 'held', 'NEW WAVE': 'newwave', CHIPTUNE: 'newwave',
 };
 const figuresFor = language => FIGURES[FIGURES_FOR[language] ?? 'any'];
 // The same, written for the songs in 3/4 and 6/8 (see meter.js): two bars of twelve
@@ -241,6 +242,7 @@ const SYNTH_FOR = {
   AFROBEATS: 'afro', 'AFRO HOUSE': 'afro', AMAPIANO: 'afro', REGGAETON: 'afro',
   'LO-FI': 'lofi', TRAP: 'lofi',
   HOUSE: 'house', HARDSTYLE: 'house', 'CITY POP': 'disco', 'TRIP-HOP': 'lofi', PHONK: 'lofi', 'NEW WAVE': 'synthwave',
+  CHIPTUNE: 'synthwave',
 };
 const synthFiguresFor = language => SYNTH_FIGURES[SYNTH_FOR[language] ?? 'any'];
 let synthFigure = SYNTH_FIGURES.any[0];
@@ -389,7 +391,17 @@ const SLAP_PATTERNS = [
   'R..R.O.R..RO..A.',
   'R-.RO.R-.R.O.RA.',
 ];
-const GROOVE_PATTERNS = { disco: DISCO_PATTERNS, '808': PATTERNS_808, reese: REESE_PATTERNS, log: LOG_PATTERNS, wobble: WOBBLE_PATTERNS, slap: SLAP_PATTERNS };
+// Chip (chiptune): the sound chip's triangle channel, the bass of game music. Busy and
+// melodic, since it had the whole low end to itself: octaves bouncing in eighths, the
+// gallop, root-fifth-octave climbs into the change.
+const CHIP_PATTERNS = [
+  'R.O.R.O.R.O.R.O.', // the octave bounce
+  'R-RRO-RRR-RRO-FA', // the gallop, with a turn
+  'R-R-F-O-R-R-F-A-', // up the chord
+  'R.RRO.R.R.RRF.A.', // pushed sixteenths
+  'R-.RO-.RR-.RO-.A', // the 3-3-2 with octaves
+];
+const GROOVE_PATTERNS = { chip: CHIP_PATTERNS, disco: DISCO_PATTERNS, '808': PATTERNS_808, reese: REESE_PATTERNS, log: LOG_PATTERNS, wobble: WOBBLE_PATTERNS, slap: SLAP_PATTERNS };
 let groovePattern = null; // chosen at the first bar of a groove style
 let held808 = null;       // { midi, until } -- the 808 still sounding, for slides
 
@@ -886,6 +898,27 @@ function slapBass(t, midi, dur, pop) {
   stringOut(t, src, filter('lowpass', lerp(3600, 6200, state.brightness), 2), dur, (pop ? 0.38 : 0.45) * FINGER_TRIM, 1200, 3);
 }
 
+// Chip bass: the staircase triangle (see chiptune.js). The channel had no volume
+// control, only on and off, so every note is the same level, cut dead at its end.
+// Notes start with a kick a frame long, the pitch an octave up dropping into the
+// note, as a game's bass often did to sound its own drum. A little drive, so its
+// low notes show up on a phone's speaker.
+const CHIP_LEVEL = 0.227; // level-matched (K-weighted) to the synth bass
+function chipBass(t, midi, dur) {
+  logNote('bass', t, midi, dur, 0.85);
+  const hz = midiToHz(midi), len = Math.max(dur, 2 / FPS), end = t + len + 0.02;
+  const o = chipOsc(triangleWave(), hz * 2, t, end);
+  o.frequency.setValueAtTime(hz * 2, t);
+  o.frequency.exponentialRampToValueAtTime(hz, t + 1 / FPS);
+  const env = gain(0);
+  env.gain.setValueAtTime(0, t);
+  env.gain.linearRampToValueAtTime(CHIP_LEVEL, t + 0.002);
+  env.gain.setValueAtTime(CHIP_LEVEL, t + len);
+  env.gain.linearRampToValueAtTime(0, t + len + 0.004);
+  const drive = shaper(1.4);
+  o.connect(env); env.connect(drive); drive.connect(voiceIn(audio.pumped));
+}
+
 // ─── Scheduling ───────────────────────────────────────────────────────────────
 // A build's pedal (see BUILDS in song.js): the chord's root in the style's
 // own sound, coming in halfway on the beat and then in eighths for the last
@@ -904,6 +937,7 @@ function pedal(t, b, sec) {
   else if (style === 'log') logDrum(t, midi, dur);
   else if (style === 'wobble') dubBass(t, midi, dur, { sound: 'growl', rate: off ? 8 : 4 });
   else if (style === 'slap') slapBass(t, midi, dur, false);
+  else if (style === 'chip') chipBass(t, midi, dur);
   else if (style === '808') bass808(t, midi, dur, null);
   else if (style === 'sub') subBass(t, midi, dur);
   else if (style === 'rumble') rumbleBass(t, midi, dur);
@@ -993,6 +1027,7 @@ function play(t, b) {
     else if (style === 'reese') reeseBass(t, midi, beats * beat() * 0.96);
     else if (style === 'log') logDrum(t, midi, beats * beat());
     else if (style === 'slap') slapBass(t, midi, beats * beat() * 0.7, ch === 'O');
+    else if (style === 'chip') chipBass(t, midi, beats * beat() * 0.85);
     else {
       // Slide from the 808 still sounding, if there is one and it is another note.
       const from = held808 && held808.until >= t - 1e-3 && held808.midi !== midi && random() < 0.6 ? held808.midi : null;
