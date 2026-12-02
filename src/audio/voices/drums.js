@@ -1077,7 +1077,7 @@ const FILL_REPLACES = ['snare', 'gsnare', 'tomHi', 'tomLo', 'hat', 'ohat', 'ride
 // bars, faster and louder as it goes, played on the kit's own backbeat, kick
 // or percussion, and nothing at all in the silent beat before a drop.
 const PULSE   = new Set(['kick', 'k808', 'k909', 'khard', 'taiko', 'tGe', 'tNa', 'hat', 'ride', 'shaker', 'sweep', 'chick', 'ckick', 'chat']);
-const PART_LEVEL = { pulse: 0.75, light: 0.85, full: 1, roll: 1 }; // played softer in a verse, opened up in a chorus
+const PART_LEVEL = { pulse: 0.75, light: 0.85, full: 1, roll: 1, crash: 1 }; // played softer in a verse, opened up in a chorus
 const ACCENTS = new Set(['ohat', 'crash', 'tamb', 'swish', 'bell', 'congaLo', 'congaHi', 'cohat']);
 const KICKS   = ['kick', 'k808', 'k909', 'khard', 'taiko', 'ckick'];
 const SNARES  = ['snare', 'gsnare', 'clap', 'rim', 'brush', 'csnare'];
@@ -1304,7 +1304,8 @@ function play(t, b) {
   if (crossing && !(fill && i >= fillFrom)) {
     for (const [off, ch] of crossHits(cross, bar, i * unit, unit, i, steps)) hits.push([cross.track, ch, off]);
   }
-  if (fill && part !== 'roll') {
+  // A song's last chord, struck (part 'crash'), is the crash alone: no fill into nothing.
+  if (fill && part !== 'roll' && part !== 'crash') {
     for (const [track, line] of Object.entries(fill)) hits.push([track, line[i - fillFrom]]);
     if (i === barSteps - 1) crashNext = true;
   }
