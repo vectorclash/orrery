@@ -158,15 +158,19 @@ const feelSummary          = document.getElementById('feel-summary');
 const instrumentsSummary   = document.getElementById('instruments-summary');
 const songSummary          = document.getElementById('song-summary');
 const manualShareBtn       = document.getElementById('manual-share-btn');
-const modeTabs             = document.querySelectorAll('.mode-tab');
-const kindBtns             = document.querySelectorAll('.kind-btn[data-kind]'); // not FORM's, which share the look
+const dockBtns             = document.querySelectorAll('.dock-btn[data-go]'); // ERAS, SONGS, EDIT
 const songExportBtn        = document.getElementById('song-export-btn');
 const formBtns             = document.querySelectorAll('.form-btn');
 const newSongBtn           = document.getElementById('new-song-btn');
 const composerBtns         = document.querySelectorAll('.composer-btn');
 const rhythmBtns           = document.querySelectorAll('.rhythm-btn');
 const prevBtn              = document.getElementById('prev-btn');
-const songActions          = document.getElementById('song-actions');
+const moreBtn              = document.getElementById('more-btn');
+const songTools            = document.getElementById('song-tools');
+const songMenuEl           = document.getElementById('song-menu');
+const songMenuTitle        = document.getElementById('song-menu-title');
+const songMenuPlayers      = document.getElementById('song-menu-players');
+const songMenuClose        = document.getElementById('song-menu-close');
 const keepBtn              = document.getElementById('keep-btn');
 const likeBtn              = document.getElementById('like-btn');
 const songRow              = document.getElementById('song-row');
@@ -805,28 +809,43 @@ function showSong(plan) {
   setForm('song');
 }
 
-// ─── Mode toggle ──────────────────────────────────────────────────────────────
-modeTabs.forEach(tab => {
-  tab.addEventListener('click', () => {
-    const mode = tab.dataset.mode;
-    if (mode === currentMode) return;
+// ─── Modes and the dock ───────────────────────────────────────────────────────
+// Two modes, Infinite and Edit, and Infinite plays ERAS or SONGS: the dock puts
+// the three side by side. ERAS or SONGS from Edit goes back to Infinite as it
+// was left, then to that kind if it's the other one (see setKind).
+function switchMode(mode) {
+  if (mode === currentMode) return;
 
-    const wasInfinitePlaying = currentMode === 'infinite' && infiniteRunning;
-    if (currentMode === 'manual' && manualPlaying) stopManualPlayback();
+  const wasInfinitePlaying = currentMode === 'infinite' && infiniteRunning;
+  if (currentMode === 'manual' && manualPlaying) stopManualPlayback();
 
-    currentMode = mode;
-    modeTabs.forEach(t => t.classList.toggle('active', t.dataset.mode === mode));
-    infiniteUi.classList.toggle('away', mode !== 'infinite');
-    manualUi.classList.toggle('active', mode === 'manual');
-    if (mode === 'manual') {
-      if (wasInfinitePlaying) {
-        handOverToEdit();
-      } else if (!Object.values(manualEnabled).some(v => v)) {
-        randomizeAll();
-      }
+  currentMode = mode;
+  showDock();
+  infiniteUi.classList.toggle('away', mode !== 'infinite');
+  manualUi.classList.toggle('active', mode === 'manual');
+  if (mode === 'manual') {
+    if (wasInfinitePlaying) {
+      handOverToEdit();
+    } else if (!Object.values(manualEnabled).some(v => v)) {
+      randomizeAll();
     }
+  }
+}
+
+function showDock() {
+  dockBtns.forEach(b => {
+    const on = b.dataset.go === (currentMode === 'manual' ? 'edit' : infiniteKind);
+    b.classList.toggle('active', on);
+    if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
   });
-});
+}
+
+dockBtns.forEach(b => b.addEventListener('click', () => {
+  const go = b.dataset.go;
+  if (go === 'edit') { switchMode('manual'); return; }
+  switchMode('infinite');
+  setKind(go);
+}));
 
 // The sheet folds into its own top bar (see #manual-ui in index.html).
 panelHideBtn.addEventListener('click', () => {
@@ -886,12 +905,27 @@ window.addEventListener('keydown', e => {
 // What's playing, in the words the controls use: a title, the key and tempo,
 // where it has got to, and who's playing. Written every tick, so a line is
 // only touched when it changes.
+// For a song, the fourth line, who's playing, shows under MORE instead, below
+// the title again (see #song-tools in index.html).
 const nowPlaying = [...stateEl.children];
 function showNowPlaying(...lines) {
   nowPlaying.forEach((el, i) => {
     const text = lines[i] ?? '';
     if (el.textContent !== text) el.textContent = text;
   });
+  for (const [el, text] of [[songMenuTitle, lines[0] ?? ''], [songMenuPlayers, lines[3] ?? '']]) {
+    if (el.textContent !== text) el.textContent = text;
+  }
+}
+
+// Before anything plays: what PLAY will play, and for songs, from how many genres.
+function showIdle() {
+  if (infiniteKind === 'songs') {
+    const on = GENRES.length - genresOff.size;
+    showNowPlaying('SONGS', 'ONE WHOLE SONG AFTER ANOTHER', on === GENRES.length ? `FROM ALL ${on} GENRES` : `FROM ${on} OF ${GENRES.length} GENRES`);
+  } else {
+    showNowPlaying('ERAS', 'ENDLESS, AND EVERYTHING CHANGES', `EVERY ${ERA_DURATION} SECONDS`);
+  }
 }
 
 // A line of names, broken only between them: RUMBLE BASS never splits.
@@ -968,8 +1002,6 @@ function releaseInfinite() {
   infiniteRunning  = false;
   showNext(false);
   showInfinitePlaying(false);
-  stateEl.classList.remove('active');
-  showNowPlaying();
   updateKindUI();
 }
 
@@ -1198,7 +1230,6 @@ const startInfinite = oneStart(async () => {
   if (!await startAudio()) return;
 
   showInfinitePlaying(true);
-  stateEl.classList.add('active');
 
   if (infiniteKind === 'songs') startSong((startOn ?? (() => played(composeInfiniteSong())))());
   else startEras();
@@ -1235,7 +1266,7 @@ prevBtn.addEventListener('click', () => {
 
 // ─── Keeping a song ───────────────────────────────────────────────────────────
 function showKeep(btn, kept) {
-  btn.textContent = kept ? 'KEPT' : 'KEEP';
+  (btn.querySelector('.lbl') ?? btn).textContent = kept ? 'KEPT' : 'KEEP';
   btn.classList.toggle('on', kept);
   btn.setAttribute('aria-pressed', String(kept));
   btn.title = kept ? 'In your library. Press to take it out' : 'Keep this song in your library';
@@ -1424,19 +1455,19 @@ libraryCopyBtn.addEventListener('click', () => {
 // is lifted out of the stack where it is and fades there, as the transport glides
 // up under it (a fade first and the glide after felt like two things happening).
 // One sheet replacing the other just swaps, the transport staying put.
-let sheetShown = null; // 'library', 'genres' or null: what's open, whatever is still fading
+let sheetShown = null; // 'menu', 'library', 'genres' or null: what's open, whatever is still fading
 const sheetOut = new Map(); // a sheet fading out → its animation
 const infiniteControlsEl = document.getElementById('infinite-controls');
-const SHEET_ROWS = ['infinite-kind', 'song-actions', 'state-line'].map(id => document.getElementById(id));
+const SHEET_ROWS = [stateEl];
 const moving = () => !matchMedia('(prefers-reduced-motion: reduce)').matches;
-const sheetEl = n => (n === 'library' ? libraryEl : genrePickerEl);
+const sheetEl = n => (n === 'library' ? libraryEl : n === 'genres' ? genrePickerEl : songMenuEl);
 
 function applySheet(n) {
   libraryEl.hidden = n !== 'library';
   genrePickerEl.hidden = n !== 'genres';
+  songMenuEl.hidden = n !== 'menu';
   infiniteUi.classList.toggle('sheet-open', !!n);
-  for (const [btn, name] of [[libraryBtn, 'library'], [genresBtn, 'genres']]) {
-    btn.classList.toggle('on', n === name);
+  for (const [btn, name] of [[libraryBtn, 'library'], [genresBtn, 'genres'], [moreBtn, 'menu']]) {
     btn.setAttribute('aria-expanded', String(n === name));
   }
 }
@@ -1542,7 +1573,8 @@ function showGenrePicker() {
   genrePickerFoot.textContent = on === 0 ? 'PICK ONE OR MORE. UNTIL THEN, THE LAST CHOICE PLAYS'
     : on === GENRES.length ? 'EVERY GENRE'
     : `${on} OF ${GENRES.length} GENRES${playing ? ', FROM THE NEXT SONG' : ''}`;
-  genresBtn.textContent = genresOff.size ? `GENRES ${GENRES.length - genresOff.size}` : 'GENRES';
+  genresBtn.querySelector('.lbl').textContent = genresOff.size ? `GENRES ${GENRES.length - genresOff.size}` : 'GENRES';
+  if (!infiniteRunning) showIdle();
 }
 for (const g of GENRES_AZ) {
   const btn = document.createElement('button');
@@ -1567,25 +1599,27 @@ window.addEventListener('keydown', e => { if (e.key === 'Escape' && sheetShown) 
 showGenrePicker();
 libraryBtn.addEventListener('click', () => setLibraryOpen(sheetShown !== 'library'));
 libraryCloseBtn.addEventListener('click', () => setLibraryOpen(false));
+moreBtn.addEventListener('click', () => showSheet(sheetShown === 'menu' ? null : 'menu'));
+songMenuClose.addEventListener('click', () => showSheet(null));
 libraryTabs.forEach(b => b.addEventListener('click', () => { libraryTab = b.dataset.tab; showLibrary(); }));
 
 // ERAS / SONGS. A switch while playing starts the other straight away; while
-// paused, it lets go of what was paused, and PLAY starts the other.
+// paused, it lets go of what was paused, and PLAY starts the other. Only
+// songs have their tools: GENRES and LIBRARY always, KEEP and MORE once there's a song.
 function updateKindUI() {
-  kindBtns.forEach(b => {
-    const on = b.dataset.kind === infiniteKind;
-    b.classList.toggle('active', on);
-    b.setAttribute('aria-pressed', String(on));
-  });
-  nextBtn.title = infiniteKind === 'songs' ? 'Next song' : 'Move on to the next era';
-  songActions.hidden = infiniteKind !== 'songs' || !songPlan;
-  libraryBtn.hidden = infiniteKind !== 'songs';
-  genresBtn.hidden = infiniteKind !== 'songs';
-  if (infiniteKind !== 'songs') { setLibraryOpen(false); setGenrePickerOpen(false); }
+  showDock();
+  const songs = infiniteKind === 'songs';
+  nextBtn.title = songs ? 'Next song' : 'Move on to the next era';
+  infiniteUi.classList.toggle('songs', songs);
+  songTools.hidden = !songs;
+  keepBtn.hidden = moreBtn.hidden = !songPlan;
+  if (!songs) showSheet(null);
+  else if (!songPlan && sheetShown === 'menu') showSheet(null);
+  if (!infiniteRunning) showIdle();
 }
-kindBtns.forEach(b => b.addEventListener('click', () => {
-  if (b.dataset.kind === infiniteKind) return;
-  infiniteKind = b.dataset.kind;
+function setKind(kind) {
+  if (kind === infiniteKind) return;
+  infiniteKind = kind;
   localStorage.setItem('orrery.infinite', infiniteKind);
   updateKindUI();
   if (!infiniteRunning) return;
@@ -1594,7 +1628,7 @@ kindBtns.forEach(b => b.addEventListener('click', () => {
   showNext(true);
   if (infiniteKind === 'songs') startSong(played(composeInfiniteSong()));
   else startEras();
-}));
+}
 updateKindUI();
 showKept();
 
@@ -2327,7 +2361,7 @@ setForm(manualForm);
 showFeel();
 
 // Opened with a library link: the library, saying what came.
-if (arrival && !libraryBtn.hidden) { libraryTab = 'kept'; setLibraryOpen(true); }
+if (arrival && infiniteKind === 'songs') { libraryTab = 'kept'; setLibraryOpen(true); }
 
 // Restore config from URL hash (after all UI is wired)
 const _hashMatch = location.hash.match(/[#&]c=([A-Za-z0-9\-_]+)/);
@@ -2339,7 +2373,7 @@ if (_hashMatch) {
     // Switch to manual tab directly — bypass the auto-randomize guard in the click handler
     if (currentMode !== 'manual') {
       currentMode = 'manual';
-      modeTabs.forEach(t => t.classList.toggle('active', t.dataset.mode === 'manual'));
+      showDock();
       // Opened on a link: straight to Edit, with no fade on the way in.
       for (const el of [infiniteUi, manualUi]) el.style.transition = 'none';
       infiniteUi.classList.add('away');
