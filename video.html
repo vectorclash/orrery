@@ -109,12 +109,34 @@
     #yt-tags { min-height: 70px; }
     .count { color: var(--ink-3); font-size: 10px; margin-left: auto; font-variant-numeric: tabular-nums; }
     .count.over { color: #dcbcbc; }
-    #effects { display: grid; grid-template-columns: auto 1fr 1.2fr auto auto; gap: 6px 10px; align-items: center; }
-    #effects .name { color: var(--ink-2); letter-spacing: 0.12em; font-size: 11px; }
-    #effects .hint { color: var(--ink-3); font-size: 10px; letter-spacing: 0.02em; grid-column: 2 / 6; margin-top: -4px; line-height: 1.4; }
-    #effects .solo.on { color: #f0d9a0; border-color: #a08a5a; background: rgba(160, 138, 90, 0.18); }
-    #effects input[type="checkbox"] { accent-color: #8aafc8; }
-    #effects .btn { padding: 4px 8px; font-size: 10px; }
+    /* The effects: a row each -- switch, name, LOW/MID/HIGH, ALONE -- in groups. */
+    #fx-about { overflow: hidden; } /* held at the longest description's height (studio.js), so pointing along the list moves nothing */
+    #fx-solo { justify-content: space-between; padding: 6px 8px; border: 1px solid #a08a5a; background: rgba(160, 138, 90, 0.14); color: #f0d9a0; font-size: 11px; letter-spacing: 0.1em; }
+    #fx-solo .btn { padding: 4px 8px; font-size: 10px; }
+    #effects { display: flex; flex-direction: column; gap: 2px; }
+    .fx-group { color: var(--ink-3); font-size: 10px; letter-spacing: 0.2em; margin: 10px 0 4px; }
+    .fx-group:first-child { margin-top: 0; }
+    .fx-row { display: grid; grid-template-columns: 30px 1fr auto auto; gap: 10px; align-items: center; padding: 3px 4px; }
+    .fx-row:hover { background: rgba(110, 150, 210, 0.08); }
+    .fx-row .name { color: var(--ink-3); letter-spacing: 0.12em; font-size: 11px; cursor: pointer; user-select: none; }
+    .fx-row.on .name { color: var(--ink-1); }
+    .fx-row .switch { width: 30px; height: 16px; border-radius: 8px; border: 1px solid var(--line-2); background: var(--chip); position: relative; cursor: pointer; padding: 0; }
+    .fx-row .switch::after { content: ''; position: absolute; top: 2px; left: 2px; width: 10px; height: 10px; border-radius: 50%; background: var(--line-2); transition: left 0.12s, background 0.12s; }
+    .fx-row.on .switch { border-color: var(--line-sel); background: var(--sel); }
+    .fx-row.on .switch::after { left: 16px; background: var(--ink-1); }
+    .fx-row .levels { display: flex; }
+    .fx-row .levels button, .fx-row .alone {
+      background: transparent; border: 1px solid var(--line-3); color: var(--ink-3); font-size: 9px; letter-spacing: 0.1em;
+      padding: 3px 6px; cursor: pointer;
+    }
+    .fx-row .levels button { position: relative; }
+    .fx-row .levels button + button { margin-left: -1px; } /* the borders overlap, each button keeping all four */
+    .fx-row .levels button.chosen { z-index: 1; }
+    .fx-row .levels button:hover, .fx-row .alone:hover { color: var(--ink-1); }
+    .fx-row:not(.on) .levels { opacity: 0.35; }
+    .fx-row:not(.on) .alone:not(.chosen) { opacity: 0.6; }
+    .fx-row.on .levels button.chosen { color: var(--ink-1); background: var(--sel); border-color: var(--line-sel); }
+    .fx-row .alone.chosen { color: #f0d9a0; border-color: #a08a5a; background: rgba(160, 138, 90, 0.18); }
 
     /* What's happening -- loading a song, making a video -- in the transport's
        place under the screen, where it's seen. */
@@ -153,15 +175,28 @@
     </div>
 
     <div class="group">
+      <span class="label">SHUFFLE — ANOTHER VIDEO OF THE SAME SONG</span>
+      <div class="row">
+        <button class="btn primary" id="shuffle" title="New look, style, grade, effects and shots (S)">SHUFFLE</button>
+        <button class="btn" id="shuffle-fx" title="New effects only, the look, style and shots kept (E)">EFFECTS</button>
+        <button class="btn" id="shuffle-back" disabled title="Back to the settings before the last shuffle (B)">BACK</button>
+        <button class="btn" id="shuffle-reset" title="The style's own effects, the director's own shots">RESET</button>
+      </div>
+    </div>
+
+    <div class="group">
       <span class="label">LOOK</span>
       <div class="choice" id="look">
         <button data-v="song" title="The director changes the look section by section">FOLLOW THE SONG</button>
         <button data-v="orrery">ORRERY</button>
         <button data-v="kaleidoscope">KALEIDOSCOPE</button>
+        <button data-v="triangles" title="Three mirrors round a triangle, as in a kaleidoscope's tube">TRIANGLES</button>
         <button data-v="squares">SQUARES</button>
         <button data-v="hexagons">HEXAGONS</button>
         <button data-v="mirror">MIRROR</button>
+        <button data-v="shards" title="A broken mirror: pieces that jump on the kick">SHARDS</button>
         <button data-v="tunnel">TUNNEL</button>
+        <button data-v="warp" title="The orrery at warp speed: streaks of light flying at you">WARP</button>
         <button data-v="mirrors" title="The 3D mirrors (M on the site)">3D MIRRORS</button>
       </div>
     </div>
@@ -193,7 +228,9 @@
     </div>
 
     <div class="group">
-      <span class="label">EFFECTS — TICK WHAT THE DIRECTOR MAY USE · STRENGTH · SOLO TO SEE ONE ALONE</span>
+      <span class="label">EFFECTS — THE STYLE SWITCHES ITS OWN ON · ADD OR TAKE AWAY ANY</span>
+      <div class="about" id="fx-about"></div>
+      <div class="row" id="fx-solo" hidden><span id="fx-solo-text"></span><button class="btn" id="fx-all">SHOW ALL</button></div>
       <div id="effects"></div>
     </div>
 
@@ -214,7 +251,12 @@
         <button data-v="1080x1920" title="9:16 — Reels, Stories, Shorts, TikTok">VERTICAL</button>
       </div>
       <div class="row"><span class="label">FRAME RATE</span><div class="choice" id="fps"><button data-v="24" title="Film's rate: best with MOTION BLUR, or fast motion judders">24</button><button data-v="30">30</button><button data-v="60">60</button></div>
-        <label class="label"><input type="checkbox" id="motion-blur"> MOTION BLUR</label></div>
+      </div>
+      <div class="row"><span class="label">MOTION BLUR</span><div class="choice" id="blur">
+        <button data-v="0">OFF</button>
+        <button data-v="0.5" title="A film camera's: each frame exposed for half its time. True to life, so subtle: it shows on fast moves (a drop, a spin, the shake), not slow ones. About 3× the time to make">CAMERA</button>
+        <button data-v="2" title="A long exposure: each frame two frames' time, so everything moving smears and sparkle softens. About 5× the time to make">DREAMY</button>
+      </div></div>
       <div class="about" id="video-about"></div>
       <div class="row"><button class="btn primary" id="make" disabled>MAKE VIDEO</button></div>
     </div>

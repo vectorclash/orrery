@@ -33,6 +33,8 @@ import { render, post } from '../visuals/post.js';
 import { resetMusic } from '../visuals/music.js';
 import { standInAnalyser } from './analyser.js';
 import { chain, fx } from './fx.js';
+import { EVENTS } from './catalog.js';
+import { updateWarp } from './warp.js';
 import { planVideo, directScene, direct, resetDirector, titleCard, styleFor, intensityFor, sceneTime } from './director.js';
 import { makeTitles } from './titles.js';
 import { videoBitrate, avcHigh, describeColour } from './encoding.js';
@@ -40,15 +42,13 @@ import { videoBitrate, avcHigh, describeColour } from './encoding.js';
 export const SAMPLE_RATE = 48000;
 const CAPTURE_RATE = 240;  // what the visuals hear, written down this many times a second
 const PREVIEW_RATE = 60;   // preview steps a second, as the live view draws
-const BLUR_SUBFRAMES = 4;  // moments averaged into a frame, with motion blur
+const EXPOSURES = 240;     // moments a second averaged across a 180° shutter (8 a frame at 30 fps), more for a longer one
 const AUDIO_BITRATE = 320_000;
 const AUDIO_AHEAD = 1;     // seconds of audio handed to the encoder ahead of the frames
 const STALL_MS = 30_000;   // an encoder that takes no frame for this long has stopped
 
 // How much of each effect when it's soloed (SOLO on the bench), before its strength.
-const SOLO_LEVEL = { defocus: 0.5, grade: 1, letterbox: 1, crt: 0.8, vhs: 0.8, film: 0.8 };
-// Flash and slow motion are moments, not levels: soloed, they still only come when the music does.
-const EVENTS = new Set(['flash', 'slowmo']);
+const SOLO_LEVEL = { warp: 0.9, defocus: 0.5, grade: 1, letterbox: 1, crt: 0.8, vhs: 0.8, film: 0.8, halftone: 0.8, leaks: 0.6, edges: 0.6, zoom: 0.6, pixel: 0.6, echo: 0.6, ripple: 0.6, trails: 0.5, shock: 0.6 };
 
 let take = null;     // { cut, duration, steps, events, plan }
 let plan = null;     // the director's
@@ -81,6 +81,7 @@ async function load(songPlan, loopSeconds, onProgress) {
   harmony.chordPcs = () => chord; // what the capture says (the engine is done with it)
 
   take = { cut: heard.cut, duration, steps: heard.steps, events: heard.events, plan: songPlan };
+  plan = null; // planned from this take by the next configure, whatever settings came before it
   clock = -1;
   warmUp();
   return {
@@ -104,14 +105,15 @@ function warmUp() {
 }
 
 // ── Settings ──
-// { style, look, camera, intensity, grade, allow: { effect: bool }, strength:
+// { style, look, camera, variant, intensity, grade, allow: { effect: bool }
+// (ticked or not on the bench; unsaid, as the style has it), strength:
 // { effect: 0…2 }, solo: [effect...], titles: { on, opening, closing } }
 function configure(next) {
-  const replan = !settings || ['style', 'look', 'camera'].some(k => settings[k] !== next[k]);
+  const replan = !plan || !settings || ['style', 'look', 'camera', 'variant'].some(k => settings[k] !== next[k]);
   settings = next;
   if (replan && take) {
     plan = planVideo({ cut: take.cut, duration: take.duration },
-      { style: next.style, look: next.look, camera: next.camera, seed: take.plan.song?.seed ?? 0 });
+      { style: next.style, look: next.look, camera: next.camera, variant: next.variant ?? 0, seed: take.plan.song?.seed ?? 0 });
     resetDirector();
   }
   return plan && {
@@ -165,8 +167,10 @@ function step(t, dt) {
   state.rootMidi = s.rootMidi; state.era = s.era; state.scaleIdx = s.scaleIdx; state.tempo = s.tempo;
 
   directScene(plan, t);
-  updateFrame(sceneAt(t), clock < 0 ? dt : Math.max(0, sceneAt(t) - sceneAt(clock)));
+  const sceneDt = clock < 0 ? dt : Math.max(0, sceneAt(t) - sceneAt(clock));
+  updateFrame(sceneAt(t), sceneDt);
   directNow(t, dt);
+  updateWarp(sceneDt); // after the camera's placed: the streaks fly at it
   clock = t;
 }
 
@@ -175,7 +179,7 @@ function step(t, dt) {
 // change shows at once and nothing moves on.
 function directNow(t, dt) {
   const intensity = settings.intensity ?? intensityFor(take.plan);
-  direct(plan, t, dt, intensity, amounts);
+  direct(plan, t, dt, intensity, amounts, settings.allow ?? {});
   if (settings.grade && settings.grade !== 'auto') fx.gradeKind = settings.grade;
   const card = titleCard(t, take.duration);
   fx.titles = settings.titles?.on && titles ? titles[card.which] : null;
@@ -187,6 +191,13 @@ function directNow(t, dt) {
 function stepTo(t, rate) {
   if (clock < 0) step(0, 1 / rate);
   while (clock + 1 / rate <= t + 1e-9) step(clock + 1 / rate, 1 / rate);
+}
+
+// On to time `t` exactly, in steps no longer than the preview's.
+function advanceTo(t) {
+  if (clock < 0) step(0, 1 / PREVIEW_RATE);
+  while (clock + 1 / PREVIEW_RATE < t - 1e-9) step(clock + 1 / PREVIEW_RATE, 1 / PREVIEW_RATE);
+  if (t > clock + 1e-9) step(t, t - clock);
 }
 
 // Back to `t` (or on to it, from far behind): the music heard afresh from a
@@ -264,8 +275,10 @@ function still(t, width, height) {
 
 // ── Encoding ──
 // Every frame of the video, from the start, into an MP4. `output`: { width,
-// height, fps, motionBlur, tags }. `onProgress` hears the fraction done.
-async function encode({ width, height, fps = 30, motionBlur = false, tags = {} }, onProgress) {
+// height, fps, motionBlur, tags, until }. `motionBlur`: 0 or false for none,
+// or how many frames' time each is exposed for (0.5: a film camera's 180°
+// shutter). `until`: only the first so many seconds (for trying a setting out). `onProgress` hears the fraction done.
+async function encode({ width, height, fps = 30, motionBlur = false, tags = {}, until = Infinity }, onProgress) {
   const bitrate = videoBitrate(width, height, fps);
   const fullCodecString = avcHigh(width, height, fps, bitrate);
   if (!await canEncodeVideo('avc', { width, height, fullCodecString, quality: new Quality({ bitrate }) })) {
@@ -283,8 +296,9 @@ async function encode({ width, height, fps = 30, motionBlur = false, tags = {} }
     format: new Mp4OutputFormat({ fastStart: 'reserve' }),
     target: new StreamTarget(new WritableStream({ write: c => file.write(c) }), { chunked: true }),
   });
-  const frames = Math.round(take.duration * fps);
-  const samples = Math.round(take.duration * SAMPLE_RATE);
+  const length = Math.min(take.duration, until);
+  const frames = Math.round(length * fps);
+  const samples = Math.round(length * SAMPLE_RATE);
   const video = new CanvasSource(canvas, { codec: 'avc', fullCodecString, quality: new Quality({ bitrate }), keyFrameInterval: 2, latencyMode: 'quality', onEncodedPacket: describeColour });
   const sound = new AudioBufferSource({ codec: 'aac', quality: new Quality({ bitrate: AUDIO_BITRATE }) });
   output.addVideoTrack(video, { frameRate: fps, maximumPacketCount: frames + 16 });
@@ -308,22 +322,36 @@ async function encode({ width, height, fps = 30, motionBlur = false, tags = {} }
     }
   };
 
-  // Steps at 60 a second or more, a whole number to a frame (72 at 24 fps);
-  // with motion blur, the scene drawn at each of several moments centred on
-  // the frame's and averaged.
-  const sub = motionBlur ? BLUR_SUBFRAMES : 1;
-  const rate = fps * (motionBlur ? sub : Math.ceil(60 / fps));
+  // Steps at 60 a second or more, a whole number to a frame (72 at 24 fps).
+  // With motion blur, the whole frame -- the scene and every effect, the
+  // folds and the tunnel turned to the moment -- drawn at evenly spaced
+  // moments across the shutter, centred on the frame's, and averaged. (The
+  // scene alone, four times, was blurring the camera's slow moves and none
+  // of the fast ones, the folds' spins and the tunnel's fall: no one could
+  // tell it was on.)
+  const rate = fps * Math.ceil(60 / fps);
+  const shutter = motionBlur === true ? 0.5 : Number(motionBlur) || 0;
+  motionBlur = shutter > 0;
+  // Enough moments that a light crossing the frame leaves a line, not a row of dots.
+  const n = motionBlur ? Math.min(24, Math.max(4, Math.round(EXPOSURES * Math.max(0.5, shutter) / 0.5 / fps))) : 1;
   seek(0);
-  let lastProgress = -1;
+  let lastProgress = -1, drawn = 0;
   for (let i = 0; i < frames; i++) {
     const t = i / fps;
     if (motionBlur) {
-      for (let j = 0; j < sub; j++) {
-        stepTo(Math.max(0, t + (j - (sub - 1) / 2) / rate), rate);
-        chain.sumScene(j, sub);
+      for (let j = 0; j < n; j++) {
+        const at = Math.max(0, t + ((j + 0.5) / n - 0.5) * shutter / fps);
+        advanceTo(at);
+        chain.exposure = { i: j, n };
+        render(i || j ? Math.max(0, sceneAt(at) - sceneAt(drawn)) : 1 / fps);
+        drawn = at;
       }
-    } else stepTo(t, rate);
-    render(i ? sceneAt(t) - sceneAt(t - 1 / fps) : 1 / fps); // the scene's time, slowed or not
+      chain.exposure = null;
+      chain.develop();
+    } else {
+      stepTo(t, rate);
+      render(i ? sceneAt(t) - sceneAt(t - 1 / fps) : 1 / fps); // the scene's time, slowed or not
+    }
     await unlessStalled(video.add(t, 1 / fps)); // captures the canvas now, before it's presented
     await feedAudio(t + 1 / fps + AUDIO_AHEAD);
     if (i - lastProgress >= 5 || i === frames - 1) {

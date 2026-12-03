@@ -27,9 +27,18 @@ import { moonPoints } from './chord.js';
 // nearly round about it, so they stay one body, their lobes and ripples
 // repeated. Moving the content off the corner opens the copies out like a
 // flower, but its bright core then lies in the chamber and every copy has it,
-// which burns out to white. The mirrors turn slowly through the content, the
-// snare gives them a twist, and each chord turns them to its root's place on
-// the circle of fifths.
+// which burns out to white.
+//
+// The mirrors turn slowly through the content, the snare gives them a twist,
+// and each chord turns them to its root's place on the circle of fifths. So
+// turned, the chamber (a 24th of the sky at most) held the chord's moons only
+// now and then, and the chord didn't show for long stretches. So every
+// HOLD_PERIOD the chamber comes round onto the chord for most of it: aimed
+// at the root's moon on the ring (gliding to each new root), the moon, its
+// swarm and the ring through it among the copies, the mirrors turning round
+// the moon, and the moon wandering a little from the chamber's middle and
+// back, so its copies gather in twos and threes at the mirrors and part
+// again. Held all the time, the moonlit ring in every copy was too much light.
 //
 // Each copy is drawn by a twin of the original that shares its geometry, so
 // nothing more is worked out on the CPU: the copies are instances, and the
@@ -48,7 +57,11 @@ const SYMMETRIES = [
   [[1, 0, 0], [-PHI / 2, -0.5, -1 / (2 * PHI)], [0, 1, 0]],    // icosahedron: 120
 ].map(ns => {
   const walls = ns.map(n => new THREE.Vector3(...n).normalize());
-  return { walls, copies: reflections(walls) };
+  // The chamber's middle (as far from all three mirrors as can be) and how far that is.
+  const centre = new THREE.Vector3(1, 1, 1).applyMatrix3(new THREE.Matrix3().set(...walls.flatMap(n => n.toArray())).invert()).normalize();
+  // A direction across the chamber, for the moon's wanderings from its middle.
+  const across = new THREE.Vector3().crossVectors(centre, walls[0]).normalize();
+  return { walls, copies: reflections(walls), centre, across, inradius: Math.asin(centre.dot(walls[0])) };
 });
 const MAX_COPIES = 120;
 
@@ -167,9 +180,13 @@ for (const { twin } of twins) {
 
 // ─── Update ───────────────────────────────────────────────────────────────────
 let symmetry = -1, changes = -1;
-let turn = 0, root = 0;
-const _m4 = new THREE.Matrix4(), _spin = new THREE.Matrix4();
+let turn = 0, root = 0, wander = 0;
+const _m4 = new THREE.Matrix4(), _spin = new THREE.Matrix4(), _fix = new THREE.Matrix4(), _q = new THREE.Quaternion(), _held = new THREE.Quaternion();
 const AXIS = new THREE.Vector3(0.3, 1, 0.2).normalize();
+const HOLD_PERIOD = 20; // seconds: free for about 8, held on the chord for the rest, a couple of seconds between
+const _aim = new THREE.Vector3();
+// The root's moon, turned round to azimuth 0 (see chord.js: on the ring at 3.3, a little below the plane).
+const MOON = new THREE.Vector3(3.3, -0.3, 0).normalize();
 const turnTo = (from, to) => ((to - from) % (Math.PI * 2) + Math.PI * 3) % (Math.PI * 2) - Math.PI;
 
 export function useSymmetry(i) {
@@ -185,7 +202,7 @@ export function useSymmetry(i) {
 
 export const mirrors = { on: false };
 
-export function updateMirrors({ dt }) {
+export function updateMirrors({ dt, t = 0 }) {
   group.visible = mirrors.on;
   for (const { src } of twins) src.visible = !mirrors.on;
 
@@ -199,7 +216,23 @@ export function updateMirrors({ dt }) {
   const { hits } = music;
   turn += (TURN + TWIST * hits.snare) * dt;
   if (music.chord.length) root += turnTo(root, pcAngle(music.chord[0])) * (1 - Math.exp(-dt / GLIDE));
+  // World to the mirrors' frame, free: turned to the root, and on round a tilted axis.
   _m4.makeRotationY(root).multiply(_spin.makeRotationAxis(AXIS, turn));
+  // Held: the root's moon turned round to azimuth 0, then onto a point near
+  // the chamber's middle (up to 0.6 of the way to its mirrors, slowly in and
+  // out), then the mirrors turned round that middle.
+  // (On the scene's clock, so a video's preview, jumping about, holds when the video does.)
+  const x = Math.sin(t * Math.PI * 2 / HOLD_PERIOD) + 0.25;
+  const hold = x < -0.35 ? 0 : x > 0.35 ? 1 : (u => u * u * (3 - 2 * u))((x + 0.35) / 0.7);
+  if (hold > 0) {
+    const s = SYMMETRIES[Math.max(0, symmetry)];
+    wander += dt * 0.11;
+    _aim.copy(s.centre).applyAxisAngle(s.across, s.inradius * (0.35 + 0.25 * Math.sin(wander)));
+    _fix.makeRotationFromQuaternion(_q.setFromUnitVectors(MOON, _aim));
+    _fix.premultiply(_spin.makeRotationAxis(s.centre, turn)).multiply(_spin.makeRotationY(root));
+    _q.setFromRotationMatrix(_m4).slerp(_held.setFromRotationMatrix(_fix), hold);
+    _m4.makeRotationFromQuaternion(_q);
+  }
   uniforms.uMirrorFrame.value.setFromMatrix4(_m4);
 
   for (const { src, twin, sync } of twins) {

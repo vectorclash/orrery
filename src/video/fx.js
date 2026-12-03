@@ -4,16 +4,18 @@ import { renderer, camera, scene, resizeHandlers } from '../visuals/scene.js';
 import { drawScene, addBloom, sceneFrame } from '../visuals/post.js';
 import { music, pcAngle, pcHue } from '../visuals/music.js';
 import { state } from '../state.js';
+import { seeded } from '../random.js';
 
 // ─── A video's post-processing ────────────────────────────────────────────────
 // What a music video does to the finished frame (the scene and its bloom, as
 // the live view draws them), in order:
 //
-//   scene  trails · lens · shockwave · filter blur · glints and streaks
-//   look   the frame folded: the orrery as it is, a kaleidoscope, square or
-//          hexagonal tiles, a mirror, a tunnel -- one look dissolving into
-//          the next
-//   lens   chromatic aberration · glitch · CRT · VHS · film · grade
+//   scene  trails · lens · shockwave · filter blur · glints and streaks · echo
+//   look   the frame folded: the orrery as it is, a kaleidoscope, triangle,
+//          square or hexagonal tiles, a mirror, shards, a tunnel -- one look
+//          dissolving into the next
+//   lens   ripple · zoom blur · neon edges · chromatic aberration · pixelate
+//          · glitch · CRT · VHS · film · light leaks · halftone · grade
 //   finish letterbox · flash · fade · titles · dither, to the screen
 //
 // Each effect has a strength in `fx` (0 is off, and skipped), set each frame
@@ -27,14 +29,19 @@ import { state } from '../state.js';
 // trails, glints -- keeps to the brightest parts or decays fast; trails take
 // the brighter of the frame and their memory, never the sum.
 
-export const LOOKS = ['orrery', 'kaleidoscope', 'squares', 'hexagons', 'mirror', 'tunnel'];
+export const LOOKS = ['orrery', 'kaleidoscope', 'squares', 'hexagons', 'mirror', 'tunnel', 'triangles', 'shards'];
 
 export const fx = {
   trails: 0, lens: 0, shock: 0, defocus: 0, glints: 0, streaks: 0,
   aberration: 0, glitch: 0, crt: 0, vhs: 0, film: 0, grade: 0, letterbox: 0,
+  echo: 0, zoom: 0, ripple: 0, edges: 0, pixel: 0, leaks: 0, halftone: 0,
+  warp: 0, warpSpeed: 1, // the warp's streaks (warp.js): how many and bright, how fast
   spectrum: 0,      // the trails turning through the colours as they fade
   glitchColour: 0.5, // how many of the glitch's torn bands come back recoloured (the style's)
   flash: 0, fade: 0,
+  punch: 0,         // a drop landing, from 1 falling away (the director's)
+  beat: 0,          // the song's beat, counting up
+  sectionAge: 0,    // seconds into the section
   gradeKind: 'neutral',
   look: { from: 'orrery', to: 'orrery', mix: 1 }, // `from` dissolving into `to`
   tunnel: 0.15,  // the tunnel's speed: how fast it falls inward (log-radius a second)
@@ -123,8 +130,9 @@ const lens = pass(/* glsl */`
     gl_FragColor = vec4(min(vec3(1.0), sky + texture2D(tFg, vUv).rgb), 1.0);
   }`, { tFg: { value: null }, centre: { value: new THREE.Vector2(0.5, 0.5) }, einstein: { value: 0 } });
 
-// Shockwave: each kick a ring of refraction racing out from the planet, its
-// colours split a little at the front.
+// Shockwave: a kick on the bar's strong beats a ring of refraction racing out
+// from the planet, its colours split a little at the front. (Every kick was
+// too much: a ring on every beat of four-on-the-floor.)
 const KICK_WAVES = 4;
 const shock = pass(/* glsl */`
   uniform vec2 centre;
@@ -141,10 +149,10 @@ const shock = pass(/* glsl */`
       edge += waves[i].y * g;
     }
     vec2 k = n / vec2(aspect, 1.0);
-    vec2 uv = vUv - k * off * 0.15;
-    vec3 c = vec3(texture2D(tIn, mirrored(uv - k * edge * 0.01)).r, texture2D(tIn, mirrored(uv)).g,
-                  texture2D(tIn, mirrored(uv + k * edge * 0.01)).b);
-    gl_FragColor = vec4(c * (1.0 + 0.4 * edge), 1.0);
+    vec2 uv = vUv - k * off * 0.1;
+    vec3 c = vec3(texture2D(tIn, mirrored(uv - k * edge * 0.007)).r, texture2D(tIn, mirrored(uv)).g,
+                  texture2D(tIn, mirrored(uv + k * edge * 0.007)).b);
+    gl_FragColor = vec4(c * (1.0 + 0.25 * edge), 1.0);
   }`, { centre: { value: new THREE.Vector2(0.5, 0.5) }, waves: { value: Array.from({ length: KICK_WAVES }, () => new THREE.Vector4(0, 0, 0.05, 0)) } });
 
 // A quarter-size copy, each pixel the average of the 4×4 it stands for (four
@@ -227,6 +235,20 @@ const flare = pass(/* glsl */`
     }
     gl_FragColor = vec4(acc, 1.0);
   }`, { texel: { value: new THREE.Vector2() }, glints: { value: 0 }, streaks: { value: 0 }, spin: { value: 0 } });
+// Echo: the frame of a beat ago and of two beats ago (kept at half size, see
+// render), ghosted in under this one -- the brighter of the three, so it never
+// burns out -- each a little larger and turned round the colour wheel the
+// older it is: the groove seen repeating.
+const echo = pass(/* glsl */`
+  uniform sampler2D tEcho1, tEcho2;
+  uniform float zoom1, zoom2, hue1, hue2;
+  void main() {
+    vec3 c = texture2D(tIn, vUv).rgb;
+    vec3 a = max(vec3(0.0), hueTurn(texture2D(tEcho1, fromCentred(centred(vUv) / zoom1)).rgb, hue1));
+    vec3 b = max(vec3(0.0), hueTurn(texture2D(tEcho2, fromCentred(centred(vUv) / zoom2)).rgb, hue2));
+    gl_FragColor = vec4(max(c, max(a * 0.8 * amount, b * 0.45 * amount)), 1.0);
+  }`, { tEcho1: { value: null }, tEcho2: { value: null }, zoom1: { value: 1 }, zoom2: { value: 1 }, hue1: { value: 0 }, hue2: { value: 0 } });
+
 const addFlare = pass(/* glsl */`
   uniform sampler2D tFlare;
   void main() { gl_FragColor = vec4(texture2D(tIn, vUv).rgb + texture2D(tFlare, vUv).rgb, 1.0); }
@@ -238,12 +260,15 @@ const addFlare = pass(/* glsl */`
 // punches the pattern outward, the snare twists it, the bass ripples it, and
 // each chord glides the slice it mirrors to its root's place on the circle of
 // fifths. The tiles are mirror-symmetric cells (square ones with four mirror
-// lines, hexagonal ones with six), which meet without seams; the tunnel maps
-// the frame onto rings that fall endlessly inward (log-polar, mirrored from
-// ring to ring).
+// lines, hexagonal ones with six), which meet without seams; the triangles are
+// a kaleidoscope's own, three mirrors round an equilateral triangle, each
+// triangle the mirror image of its neighbours; the shards a mirror broken
+// into pieces, each showing the picture a little moved and turned, jumping
+// on the kick; the tunnel maps the frame onto rings that fall endlessly
+// inward (log-polar, mirrored from ring to ring).
 const fold = pass(/* glsl */`
   uniform float lookA, lookB, mixAB, wedgesA, wedgesB;
-  uniform float angle, sweep, zoom, ripple, phase, tile, depth, twist;
+  uniform float angle, sweep, zoom, ripple, phase, tile, depth, twist, shatter;
   uniform vec2 planetUv;   // where the planet is, and
   uniform float planetR;   // how big its cages look (screen heights)
   uniform sampler2D tHeld;
@@ -262,8 +287,45 @@ const fold = pass(/* glsl */`
     vec4 h = vec4(p - c.xy * s, p - (c.zw + 0.5) * s);
     return dot(h.xy, h.xy) < dot(h.zw, h.zw) ? c.xy * s : (c.zw + 0.5) * s;
   }
+  // The shards: the nearest of a grid of jittered points, and how far the
+  // next nearest is beyond it (so the cracks between pieces, where it's not).
+  vec3 shard(vec2 p) {
+    vec2 q = p * tile * 1.2, g = floor(q), f = q - g;
+    float best = 8.0, second = 8.0;
+    vec2 id = vec2(0.0);
+    for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
+      vec2 o = vec2(float(x), float(y)), c = g + o;
+      float d = length(o + 0.15 + 0.7 * vec2(hash(c), hash(c + 7.31)) - f);
+      if (d < best) { second = best; best = d; id = c; } else if (d < second) second = d;
+    }
+    return vec3(id, second - best);
+  }
   vec2 lookAt(float look, float n, vec2 p) {
     if (look < 0.5) return fromCentred(p);                          // the orrery
+    if (look > 5.5 && look < 6.5) {                                 // triangles
+      // Where the point is on a grid of triangles, as weights on the three
+      // corners of its triangle; the grid's corners coloured three ways, so
+      // that across every edge the same colours face each other, and the
+      // weights given to the slice's corners of those colours: the mirror image.
+      vec2 q = rot(angle * 0.3) * p * tile * 0.9;
+      vec2 uv = vec2(q.x - 0.57735027 * q.y, 1.15470054 * q.y);
+      vec2 cell = floor(uv), f = uv - cell;
+      vec3 w = f.x + f.y < 1.0 ? vec3(1.0 - f.x - f.y, f.x, f.y) : vec3(f.x + f.y - 1.0, 1.0 - f.y, 1.0 - f.x);
+      float k = mod(cell.x + 2.0 * cell.y, 3.0);
+      w = k < 0.5 ? w : k < 1.5 ? w.zxy : w.yzx;
+      // The slice: a triangle over the cages' wires, turning round the planet with the chord.
+      vec2 m = 0.45 * planetR * vec2(cos(sweep), sin(sweep));
+      float R = 0.8 * planetR;
+      vec2 s = m + R * (w.x * vec2(cos(sweep), sin(sweep)) + w.y * vec2(cos(sweep + 2.0943951), sin(sweep + 2.0943951))
+                     + w.z * vec2(cos(sweep + 4.1887902), sin(sweep + 4.1887902)));
+      return planetUv + s / vec2(aspect, 1.0);
+    }
+    if (look > 6.5) {                                               // shards
+      vec3 sh = shard(p);
+      float h1 = hash(sh.xy + 3.1), h2 = hash(sh.xy + 9.7), h3 = hash(sh.xy + 1.3);
+      vec2 q = rot((h3 - 0.5) * 0.6 * shatter) * p * (0.92 + 0.16 * h1) + (vec2(h1, h2) - 0.5) * 0.16 * shatter;
+      return fromCentred(q);
+    }
     if (look < 1.5) return fromCentred(wedge(p, n, angle));         // kaleidoscope
     if (look < 3.5) {                                               // squares, hexagons
       // The cells' own mirrors stay square to the grid, or they'd stop meeting.
@@ -277,6 +339,7 @@ const fold = pass(/* glsl */`
       return planetUv + s / vec2(aspect, 1.0);
     }
     if (look < 4.5) return fromCentred(vec2(abs(p.x), p.y));         // mirror
+    // (look 5: the tunnel)
     float r = max(length(p), 1e-4), period = 1.3862944;             // tunnel: each ring 4× the next
     float lr = mod(log(r) + depth, 2.0 * period);
     lr = lr > period ? 2.0 * period - lr : lr;
@@ -289,15 +352,80 @@ const fold = pass(/* glsl */`
     p *= zoom * (1.0 + ripple * sin(r * 40.0 - phase));
     vec4 c = src(mirrored(lookAt(lookB, wedgesB, p)));
     if (mixAB < 1.0) c = mix(src(mirrored(lookAt(lookA, wedgesA, p))), c, smoothstep(0.0, 1.0, mixAB));
+    // The shards' cracks: a line of light along each, faint.
+    float shards = (lookB > 6.5 ? smoothstep(0.0, 1.0, mixAB) : 0.0) + (lookA > 6.5 && mixAB < 1.0 ? 1.0 - smoothstep(0.0, 1.0, mixAB) : 0.0);
+    if (shards > 0.0) c.rgb += vec3(0.75, 0.85, 1.0) * 0.35 * shards * (1.0 - smoothstep(0.0, 0.025, shard(p).z));
     gl_FragColor = c;
   }`, {
   lookA: { value: 0 }, lookB: { value: 0 }, mixAB: { value: 1 }, wedgesA: { value: 6 }, wedgesB: { value: 6 },
   angle: { value: 0 }, sweep: { value: 0 }, zoom: { value: 1 }, ripple: { value: 0 }, phase: { value: 0 },
-  tile: { value: 2.5 }, depth: { value: 0 }, twist: { value: 0.35 },
+  tile: { value: 2.5 }, depth: { value: 0 }, twist: { value: 0.35 }, shatter: { value: 1 },
   planetUv: { value: new THREE.Vector2(0.5, 0.5) }, planetR: { value: 0.2 },
 });
 
 // ─── Lens passes ──────────────────────────────────────────────────────────────
+
+// Ripple: the picture seen through water -- rings rolling out from the middle
+// (the planet, or the pattern's centre), deeper with the bass, the light caught
+// on their crests, and a slow swell across them.
+const ripple = pass(/* glsl */`
+  uniform vec2 centre;
+  uniform float depth, phase;
+  void main() {
+    vec2 d = (vUv - centre) * vec2(aspect, 1.0);
+    float r = max(length(d), 1e-4);
+    float w = sin(r * 26.0 - phase) * exp(-r * 1.1) + 0.45 * sin(r * 11.0 - phase * 0.55 + 1.7);
+    vec2 off = d / r * w * depth + vec2(sin(vUv.y * 8.0 + phase * 0.3), cos(vUv.x * 6.0 + phase * 0.23)) * depth * 0.4;
+    vec3 c = texture2D(tIn, mirrored(vUv + off / vec2(aspect, 1.0))).rgb;
+    c *= 1.0 + clamp(w, -1.0, 1.0) * min(0.2, depth * 12.0);
+    gl_FragColor = vec4(c, 1.0);
+  }`, { centre: { value: new THREE.Vector2(0.5, 0.5) }, depth: { value: 0 }, phase: { value: 0 } });
+
+// Zoom blur: the picture smeared outward along lines from the middle, as if
+// rushing toward it -- a little always, a lot on the kick and as a drop lands.
+const zoomBlur = pass(/* glsl */`
+  uniform vec2 centre;
+  uniform float spread;
+  void main() {
+    vec2 d = vUv - centre;
+    vec3 acc = vec3(0.0);
+    float sum = 0.0;
+    for (int i = 0; i < 24; i++) {
+      float f = float(i) / 23.0, w = 1.0 - 0.7 * f;
+      acc += texture2D(tIn, centre + d * (1.0 - spread * f)).rgb * w;
+      sum += w;
+    }
+    gl_FragColor = vec4(acc / sum, 1.0);
+  }`, { centre: { value: new THREE.Vector2(0.5, 0.5) }, spread: { value: 0 } });
+
+// Neon edges: wherever the picture changes sharply (a Sobel filter on its
+// brightness), a line of the chord's colour, the picture dimmed under it.
+const edges = pass(/* glsl */`
+  uniform vec3 tint;
+  uniform float glow;
+  float l(vec2 o) { return luma(texture2D(tIn, vUv + o).rgb); }
+  void main() {
+    vec2 px = 1.5 * max(1.0, res.y / 1080.0) / res;
+    float tl = l(vec2(-px.x, px.y)), t = l(vec2(0.0, px.y)), tr = l(px);
+    float ml = l(vec2(-px.x, 0.0)), mr = l(vec2(px.x, 0.0));
+    float bl = l(-px), b = l(vec2(0.0, -px.y)), br = l(vec2(px.x, -px.y));
+    float gx = tr + 2.0 * mr + br - tl - 2.0 * ml - bl, gy = tl + 2.0 * t + tr - bl - 2.0 * b - br;
+    float e = smoothstep(0.08, 0.6, length(vec2(gx, gy)));
+    vec3 c = texture2D(tIn, vUv).rgb * (1.0 - 0.45 * amount);
+    gl_FragColor = vec4(min(vec3(1.0), c + tint * e * glow), 1.0);
+  }`, { tint: { value: new THREE.Vector3(1, 1, 1) }, glow: { value: 0 } });
+
+// Pixelate: the picture in big pixels (a cell's middle for all of it), with a
+// faint grid between them once they're big enough to see.
+const pixelate = pass(/* glsl */`
+  uniform float block; // pixels a side
+  void main() {
+    vec2 cells = res / block;
+    vec3 c = texture2D(tIn, (floor(vUv * cells) + 0.5) / cells).rgb;
+    vec2 f = fract(vUv * cells);
+    c *= 1.0 - 0.18 * step(1.0 - 1.5 / block, max(f.x, f.y)) * step(6.0, block);
+    gl_FragColor = vec4(c, 1.0);
+  }`, { block: { value: 1 } });
 
 const aberration = pass(/* glsl */`
   uniform float spread;
@@ -411,6 +539,40 @@ const film = pass(/* glsl */`
     gl_FragColor = vec4(c, 1.0);
   }`, { weave: { value: new THREE.Vector2() } });
 
+// Light leaks: warm light come in round the edges of the gate, three soft
+// glows drifting slowly round the frame, flaring as a section begins; added
+// as light is (screened, so it never clips).
+const leaks = pass(/* glsl */`
+  uniform float flare;
+  void main() {
+    vec3 c = texture2D(tIn, vUv).rgb, leak = vec3(0.0);
+    for (int i = 0; i < 3; i++) {
+      float fi = float(i), a = time * (0.045 + 0.02 * fi) + fi * 2.1;
+      vec2 at = 0.5 + vec2(cos(a), sin(a * 1.3 + fi)) * vec2(0.62, 0.6);
+      vec2 d = (vUv - at) * vec2(aspect, 1.0);
+      float g = exp(-dot(d, d) / (0.07 + 0.05 * fi));
+      leak += (i == 0 ? vec3(1.0, 0.42, 0.12) : i == 1 ? vec3(1.0, 0.18, 0.3) : vec3(1.0, 0.72, 0.32)) * g;
+    }
+    leak = min(vec3(1.0), leak * amount * (0.45 + 0.6 * flare));
+    gl_FragColor = vec4(1.0 - (1.0 - c) * (1.0 - leak), 1.0);
+  }`, { flare: { value: 0 } });
+
+// Halftone: the picture as dots of red, green and blue light on black, as a
+// screen seen close (each on its own slant, as a print's inks are), each dot
+// as large as its colour is bright -- about as much light as there was.
+const halftone = pass(/* glsl */`
+  uniform float cell; // pixels
+  float dots(float a, float ink) {
+    vec2 f = fract(rot(a) * gl_FragCoord.xy / cell) - 0.5;
+    float r = sqrt(clamp(ink, 0.0, 1.0)) * 0.6;
+    return 1.0 - smoothstep(r - 0.07, r + 0.07, length(f));
+  }
+  void main() {
+    vec3 c = texture2D(tIn, vUv).rgb;
+    vec3 h = vec3(dots(0.2618, c.r), dots(1.309, c.g), dots(0.7854, c.b)) * 0.9;
+    gl_FragColor = vec4(mix(c, h, amount), 1.0);
+  }`, { cell: { value: 7 } });
+
 // Grade: a colour treatment. Lift, gamma and gain per channel and saturation,
 // then optionally two-tone (duotone, from shadow to highlight colour),
 // optionally everything grey but the colours near one hue (the chord root's),
@@ -496,18 +658,25 @@ const finish = pass(/* glsl */`
   flashColour: { value: new THREE.Vector3(1, 1, 1) }, tTitles: { value: null },
 });
 
-// Motion blur: a frame as the average of several moments across it (see
-// video/stage.js), summed here before the bloom.
+// Motion blur: a frame as the average of several moments across its shutter
+// (see video/stage.js), each one finished -- every effect drawn, the folds
+// turned to that moment -- and added in at its share; then shown, dithered
+// once more, as the 8-bit frame it is.
 const accumulate = pass(/* glsl */`
   void main() { gl_FragColor = vec4(texture2D(tIn, vUv).rgb * amount, 1.0); }
 `, {}, THREE.AdditiveBlending);
+const develop = pass(/* glsl */`
+  void main() { gl_FragColor = vec4(texture2D(tIn, vUv).rgb + (hash(vUv * res + fract(time) * 37.0) - 0.5) / 255.0, 1.0); }
+`);
 const copyOut = pass(/* glsl */`
   void main() { gl_FragColor = vec4(texture2D(tIn, vUv).rgb, 1.0); }
 `);
 
 // ─── Targets ──────────────────────────────────────────────────────────────────
 const ping = target(), pong = target(), quarter = target(), quarterBlur = target(), half = target(), half2 = target();
-const history = [target(), target()], sum = target(), skySum = target();
+const history = [target(), target()];
+const exposed = target(), exposures = target(); // motion blur: one moment's finished frame, and the moments summed
+const echoes = [target(), target()]; // the frames of a beat ago and two beats ago, half size
 // The sky drawn on its own, for the lens: 8-bit display values, as the scene's frame is (post.js).
 const skyFrame = new THREE.WebGLRenderTarget(1, 1, { type: THREE.UnsignedByteType, depthBuffer: false });
 const size = new THREE.Vector2();
@@ -515,7 +684,7 @@ const blank = new THREE.DataTexture(new Uint8Array(4), 1, 1); blank.needsUpdate 
 
 function resize() {
   renderer.getDrawingBufferSize(size);
-  for (const t of [ping, pong, sum, skySum, skyFrame]) t.setSize(size.x, size.y);
+  for (const t of [ping, pong, exposed, exposures, skyFrame]) t.setSize(size.x, size.y);
   // The trails are the picture's past, which a new size mustn't wipe (a still
   // drawn at another size, see stage.js): each carried over, scaled.
   for (let i = 0; i < history.length; i++) {
@@ -530,13 +699,26 @@ function resize() {
   renderer.initRenderTarget(skyFrame); // the screen is copied straight into its texture
   for (const t of [quarter, quarterBlur]) t.setSize(Math.max(1, size.x >> 2), Math.max(1, size.y >> 2));
   for (const t of [half, half2]) t.setSize(Math.max(1, size.x >> 1), Math.max(1, size.y >> 1));
+  // (The echoes are the picture's past too, but only a beat of it: a new size starts them afresh.)
+  for (const t of echoes) {
+    if (t.width === Math.max(1, size.x >> 1) && t.height === Math.max(1, size.y >> 1)) continue;
+    t.setSize(Math.max(1, size.x >> 1), Math.max(1, size.y >> 1));
+    renderer.setRenderTarget(t); renderer.clear();
+  }
+  renderer.setRenderTarget(null);
 }
 
 // ─── Each frame ───────────────────────────────────────────────────────────────
 let time = 0, drift = 0, root = 0, angle = 0, phase = 0, depth = 0, spin = 0;
 let trailTurn = 0, trailSign = 1, lastChord = '';
 let tear = 0, tearSeed = 0, trailsOn = false;
-let wedges = { from: 6, to: 6 }, lastTo = null;
+let shockSeen = -1, shockAt = -Infinity, shockIds = []; // the kicks that sent a shockwave
+let echoBeat = null, echoesOn = false, ripplePhase = 0;
+let wedges = { from: 6, to: 6 }, lastTo = null, tunnelWay = 1;
+// Draws of their own (from the stage's seeded Math.random, once): the glitch
+// draws on every frame drawn, and motion blur draws several to a frame, so
+// sharing one stream, turning blur on changed every look after it.
+const lookRandom = seeded(Math.floor(Math.random() * 2 ** 32)), tearRandom = seeded(Math.floor(Math.random() * 2 ** 32));
 resizeHandlers.push(resize); // (after the state above: resizing reads trailsOn)
 resize();
 const turnTo = (from, to) => ((to - from) % (Math.PI * 2) + Math.PI * 3) % (Math.PI * 2) - Math.PI;
@@ -599,8 +781,8 @@ const lensUniforms = P => ({ centre: [P.x, P.y], einstein: P.r * (1.15 + 0.5 * m
 // Every pass drawn once, into a scrap target, so each shader is compiled
 // before it's needed: otherwise the first time a look or an effect appears,
 // the preview stalls while the GPU compiles it.
-const ALL_PASSES = [trails, lens, shock, down, defocusBlur, defocusMix, points, flare, addFlare, fold,
-  aberration, glitch, crt, vhs, film, grade, finish, accumulate, copyOut];
+const ALL_PASSES = [trails, lens, shock, down, defocusBlur, defocusMix, points, flare, addFlare, echo, fold,
+  ripple, zoomBlur, edges, pixelate, aberration, glitch, crt, vhs, film, leaks, halftone, grade, finish, accumulate, develop, copyOut];
 function warmPasses() {
   const scrap = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, depthBuffer: false });
   for (const q of ALL_PASSES) {
@@ -616,37 +798,27 @@ export const chain = {
   // The trails forgotten: the picture jumped (the preview's playhead moved),
   // and what they remember is of somewhere else.
   clearTrails() {
-    for (const t of history) { renderer.setRenderTarget(t); renderer.clear(); }
+    for (const t of [...history, ...echoes]) { renderer.setRenderTarget(t); renderer.clear(); }
     renderer.setRenderTarget(null);
-    trailsOn = false;
+    trailsOn = echoesOn = false;
+    echoBeat = null;
+    shockAt = -Infinity; shockIds = [];
   },
 
-  blurred: false, // the scene was summed for motion blur this frame (see sumScene)
-  summedSky: false,
+  // Motion blur: while set, { i, n }, the frame drawn is moment `i` of `n`
+  // across the shutter, added into the sum rather than shown; develop()
+  // then shows their average.
+  exposure: null,
+  develop() { run(develop, exposures.texture, null); },
 
-  // Motion blur: the scene drawn now, as part `i` of `n` of this frame.
-  sumScene(i, n) {
-    const split = lensing(planet());
-    if (split) drawSplit(); else drawScene();
-    const wasAuto = renderer.autoClear;
-    if (i === 0) for (const t of [sum, skySum]) { renderer.setRenderTarget(t); renderer.clear(); }
-    renderer.autoClear = false;
-    run(accumulate, sceneFrame.texture, sum, { amount: 1 / n });
-    if (split) run(accumulate, skyFrame.texture, skySum, { amount: 1 / n });
-    renderer.autoClear = wasAuto;
-    if (i === 0) chain.summedSky = split;
-    chain.blurred = i === n - 1;
-  },
+  // Drawn over the folded frame, into its target: the warp's streaks down the tunnel (warp.js sets it).
+  overlay: null,
 
   render(dt) {
     time += dt;
     const P = planet();
     // The scene (lensed, if the lens is on), then its bloom.
-    if (chain.blurred) {
-      if (chain.summedSky) run(lens, skySum.texture, ping, { tFg: sum.texture, ...lensUniforms(P) });
-      run(copyOut, chain.summedSky ? ping.texture : sum.texture, sceneFrame);
-      chain.blurred = false;
-    } else if (lensing(P)) {
+    if (lensing(P)) {
       drawSplit();
       run(lens, skyFrame.texture, ping, { tFg: sceneFrame.texture, ...lensUniforms(P) });
       run(copyOut, ping.texture, sceneFrame);
@@ -662,12 +834,12 @@ export const chain = {
     if (chordKey !== lastChord) { if (lastChord) trailSign = -trailSign; lastChord = chordKey; }
     const trailing = Math.max(fx.trails, 0.5 * fx.spectrum); // SPECTRUM needs trails to colour
     if (trailing > 0) {
-      const tau = 0.12 + 1.1 * trailing;
+      const tau = 0.1 + 0.7 * trailing; // seconds a trail takes to fade to a third
       trailTurn += (trailSign * (0.05 + 0.1 * trailing) - trailTurn) * (1 - Math.exp(-dt / 1.5));
       const [a, b] = history;
       run(trails, cur, b, {
         tPrev: a.texture, decay: Math.exp(-dt / tau),
-        zoom: Math.exp(dt * (0.03 + 0.2 * roleLevel.bass + 0.2 * hits.kick) * trailing), turn: trailTurn * dt,
+        zoom: Math.exp(dt * (0.03 + 0.12 * roleLevel.bass + 0.12 * hits.kick) * trailing), turn: trailTurn * dt,
         hue: fx.spectrum * dt * 2.6, // radians a second: once round the wheel in about 2.4 s at full
       });
       history.reverse();
@@ -678,13 +850,22 @@ export const chain = {
       trailsOn = false;
     }
 
+    // Which kicks send a wave: one at most every two beats (less a little, for swing).
+    const gap = 1.9 * 60 / Math.max(40, state.tempo || 120);
+    for (const s of music.strikes) {
+      if (s.kind !== 'kick' || s.id <= shockSeen) continue;
+      shockSeen = s.id;
+      const born = time - s.age;
+      if (born - shockAt >= gap) { shockAt = born; shockIds.push(s.id); }
+    }
+    if (shockIds.length > 8) shockIds = shockIds.slice(-8);
     if (fx.shock > 0 && !P.behind) {
       const waves = shock.material.uniforms.waves.value;
       let n = 0;
       for (let i = music.strikes.length - 1; i >= 0 && n < KICK_WAVES; i--) {
         const s = music.strikes[i];
-        if (s.kind !== 'kick' || s.age > 1.2) continue;
-        waves[n++].set(P.r * 1.2 + s.age * 1.1, s.vel * fx.shock * Math.exp(-s.age / 0.45), 0.035 + s.age * 0.05, 0);
+        if (s.kind !== 'kick' || s.age > 1.2 || !shockIds.includes(s.id)) continue;
+        waves[n++].set(P.r * 1.2 + s.age * 1.1, s.vel * fx.shock * Math.exp(-s.age / 0.35), 0.03 + s.age * 0.04, 0);
       }
       while (n < KICK_WAVES) waves[n++].set(0, 0, 0.05, 0);
       const out = next();
@@ -712,26 +893,77 @@ export const chain = {
       cur = out.texture;
     }
 
+    // Echo: a beat's frame kept as each beat begins (from before the echoes are
+    // drawn into it, or they'd echo themselves); the two drawn in under this one.
+    const beatNow = Math.floor(fx.beat);
+    if (fx.echo > 0) {
+      if (echoBeat !== beatNow && dt > 0) {
+        if (echoBeat !== null) {
+          echoes.reverse();
+          run(copyOut, cur, echoes[0]);
+          echoesOn = true;
+        }
+        echoBeat = beatNow;
+      }
+      if (echoesOn) {
+        const into = Math.min(1, Math.max(0, fx.beat - beatNow));
+        const out = next();
+        run(echo, cur, out, {
+          amount: Math.min(1.5, fx.echo) * (1 - 0.4 * into), tEcho1: echoes[0].texture, tEcho2: echoes[1].texture,
+          zoom1: 1 + 0.07 * (1 + into), zoom2: 1 + 0.07 * (2 + into), hue1: 0.6 * fx.echo, hue2: 1.2 * fx.echo,
+        });
+        cur = out.texture;
+      }
+    } else if (echoesOn) {
+      for (const t of echoes) { renderer.setRenderTarget(t); renderer.clear(); }
+      echoesOn = false; echoBeat = null;
+    }
+
     // The look.
     const look = fx.look;
     if (look.to !== lastTo) {
-      wedges = { from: wedges.to, to: 3 + (wedges.to - 3 + 1 + Math.floor(Math.random() * 3)) % 4 };
+      wedges = { from: wedges.to, to: 3 + (wedges.to - 3 + 1 + Math.floor(lookRandom() * 3)) % 4 };
       lastTo = look.to;
     }
     angle = (angle + (0.05 + 1.2 * hits.snare) * dt) % (Math.PI * 2);
     drift = (drift - 0.12 * dt) % (Math.PI * 2);
     if (music.chord.length) root += turnTo(root, pcAngle(music.chord[0])) * (1 - Math.exp(-dt / 0.5));
     phase = (phase + 8 * dt) % (Math.PI * 2);
-    depth += dt * fx.tunnel;
+    // The tunnel falls inward, or, with the warp's streaks flying out over it,
+    // flows outward with them: both the one way, forward.
+    tunnelWay += ((fx.warp > 0.01 ? -1 : 1) - tunnelWay) * (1 - Math.exp(-dt / 0.6));
+    depth += dt * fx.tunnel * tunnelWay;
     if (look.from !== 'orrery' || look.to !== 'orrery') {
       const out = next();
       run(fold, cur, out, {
         lookA: LOOKS.indexOf(look.from), lookB: LOOKS.indexOf(look.to), mixAB: look.mix,
         wedgesA: wedges.from, wedgesB: wedges.to, angle, sweep: drift + root,
         zoom: 1 - 0.1 * Math.max(hits.kick, 0.6 * hits.crash), ripple: 0.03 * roleLevel.bass, phase,
-        tile: 2.5, depth, twist: 0.35,
+        tile: 2.5, depth, twist: 0.35, shatter: 1 + 1.2 * hits.kick,
         planetUv: P.behind ? [0.5, 0.5] : [P.x, P.y], planetR: Math.min(0.5, Math.max(0.05, P.r)),
       });
+      chain.overlay?.(out); // (the warp's streaks, down the tunnel, see warp.js)
+      cur = out.texture;
+    }
+
+    // Ripple, zoom blur: centred on the planet in the orrery as it is (or the
+    // 3D mirrors), on the pattern's middle in a fold.
+    const centre = look.to === 'orrery' && !P.behind ? [P.x, P.y] : [0.5, 0.5];
+    ripplePhase = (ripplePhase + dt * (2.5 + 4 * roleLevel.bass)) % (Math.PI * 200);
+    if (fx.ripple > 0) {
+      const out = next();
+      run(ripple, cur, out, { centre, depth: fx.ripple * (0.004 + 0.016 * roleLevel.bass + 0.006 * hits.kick), phase: ripplePhase });
+      cur = out.texture;
+    }
+    const spread = fx.zoom * (0.012 + 0.09 * hits.kick + 0.22 * fx.punch);
+    if (spread > 0.002) {
+      const out = next();
+      run(zoomBlur, cur, out, { centre, spread: Math.min(0.5, spread) });
+      cur = out.texture;
+    }
+    if (fx.edges > 0) {
+      const out = next();
+      run(edges, cur, out, { amount: Math.min(1, fx.edges), tint: chordColour(), glow: fx.edges * (0.7 + 0.8 * hits.snare) });
       cur = out.texture;
     }
 
@@ -741,10 +973,18 @@ export const chain = {
       cur = out.texture;
     }
 
+    // Pixelate: a little always, big pixels on the snare, sharpening as it fades.
+    const block = Math.floor((size.y / 1080) * (1 + fx.pixel * (2 + 40 * hits.snare * hits.snare)));
+    if (fx.pixel > 0 && block >= 2) {
+      const out = next();
+      run(pixelate, cur, out, { block });
+      cur = out.texture;
+    }
+
     // A new tear on each snare (and now and then besides), lasting a moment.
     tear = Math.max(tear * Math.exp(-dt / 0.08), hits.snare > 0.6 ? 1 : 0);
     // (Only as time moves on: a frame drawn again is the same frame.)
-    if (dt > 0 && (hits.snare > 0.6 || Math.random() < dt * 2)) tearSeed = Math.random() * 100;
+    if (dt > 0 && (hits.snare > 0.6 || tearRandom() < dt * 2)) tearSeed = tearRandom() * 100;
     const glitchAmount = fx.glitch * Math.min(1, 0.15 + tear);
     if (glitchAmount > 0.01) {
       const out = next();
@@ -757,6 +997,16 @@ export const chain = {
       if (amt <= 0) continue;
       const out = next();
       run(q, cur, out, { amount: amt, ...extra });
+      cur = out.texture;
+    }
+    if (fx.leaks > 0) {
+      const out = next();
+      run(leaks, cur, out, { amount: fx.leaks, flare: Math.exp(-fx.sectionAge / 1.5) + 0.4 * hits.crash });
+      cur = out.texture;
+    }
+    if (fx.halftone > 0) {
+      const out = next();
+      run(halftone, cur, out, { amount: Math.min(1, fx.halftone), cell: Math.max(4, size.y / 150) });
       cur = out.texture;
     }
 
@@ -774,10 +1024,18 @@ export const chain = {
       cur = out.texture;
     }
 
-    run(finish, cur, null, {
+    const exposure = chain.exposure;
+    run(finish, cur, exposure ? exposed : null, {
       bars: fx.letterbox * (1 - (size.x / size.y) / 2.39) * (size.x / size.y > 1.2 ? 1 : 0),
       flash: Math.min(1, fx.flash), flashColour: flashTint(), fade: Math.min(1, fx.fade),
       tTitles: fx.titles ?? blank, titleAlpha: fx.titles ? fx.titleAlpha : 0, titleDim: fx.titleDim ?? 0,
     });
+    if (exposure) {
+      if (exposure.i === 0) { renderer.setRenderTarget(exposures); renderer.clear(); }
+      const wasAuto = renderer.autoClear;
+      renderer.autoClear = false;
+      run(accumulate, exposed.texture, exposures, { amount: 1 / exposure.n });
+      renderer.autoClear = wasAuto;
+    }
   },
 };

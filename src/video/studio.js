@@ -13,7 +13,7 @@
 import { planFromShare } from '../share.js';
 import { SCALE_NAMES } from '../state.js';
 import { openStage, videoSeed, videoSupported } from './frame.js';
-import { EFFECTS, STYLE_ABOUT } from './catalog.js';
+import { EFFECTS, EFFECT_GROUPS, STRENGTHS, nearestStrength, EVENTS, STYLE_ABOUT, STYLE_FX, LOOK_NAMES, GRADE_NAMES, styleUses } from './catalog.js';
 import { videoBitrate } from './encoding.js';
 import { youtubeText, thumbnail, avatar, banner, THUMB, AVATAR, BANNER, LIMITS } from './youtube.js';
 
@@ -28,17 +28,25 @@ const screen = $('screen'), stageBox = $('stage');
 
 // ─── Settings ─────────────────────────────────────────────────────────────────
 const defaults = {
-  look: 'song', style: 'AUTO', camera: 'directed', intensity: null, grade: 'auto',
+  look: 'song', style: 'AUTO', camera: 'directed', variant: 0, intensity: null, grade: 'auto',
   allow: {}, strength: {}, solo: [],
   titles: { on: false, opening: { title: 'Orrery', about: '' }, closing: { title: 'Orrery', about: 'orrery.vectorclash.com' } },
-  size: '1920x1080', fps: 30, motionBlur: false, link: '', loopSeconds: 60,
+  size: '1920x1080', fps: 30, motionBlur: 0, link: '', loopSeconds: 60,
   youtube: { names: {}, given: {}, thumbName: true, bannerName: 'ORRERY', bannerLine: 'Generative music & visuals · orrery.vectorclash.com' },
 };
 // `v`: the settings' version. Before 2, titles were on by default and saved
 // as on with everything else, so that one is forgotten: off is the default now.
-// Before 3, the closing card's default named Orrery's old address.
-const SETTINGS_VERSION = 3;
+// Before 3, the closing card's default named Orrery's old address. Before 4,
+// a tick on the bench only allowed what the style used, and every tick was
+// saved: now a tick adds an effect the style doesn't use, so only the effects
+// switched off are kept.
+// Before 5, a strength was anything from 0 to 200%: now LOW, MID or HIGH, the nearest.
+const SETTINGS_VERSION = 5;
 const saved = JSON.parse(localStorage.getItem(STORE) || '{}');
+if ((saved.v ?? 1) < 4 && saved.allow) for (const k in saved.allow) if (saved.allow[k] !== false) delete saved.allow[k];
+// MOTION BLUR was on or off; on is CAMERA's shutter now (half a frame), off 0.
+if (typeof saved.motionBlur === 'boolean') saved.motionBlur = saved.motionBlur ? 0.5 : 0;
+if ((saved.v ?? 1) < 5 && saved.strength) for (const k in saved.strength) saved.strength[k] = nearestStrength(saved.strength[k]);
 if ((saved.v ?? 1) < 2 && saved.titles) delete saved.titles.on;
 if ((saved.v ?? 1) < 3 && saved.titles?.closing?.about === 'vectorclash.com/orrery') saved.titles.closing.about = 'orrery.vectorclash.com';
 const settings = { ...defaults, ...saved, titles: { ...defaults.titles, ...saved.titles }, youtube: { ...defaults.youtube, ...saved.youtube }, v: SETTINGS_VERSION };
@@ -139,15 +147,20 @@ async function load() {
   $('loop-row').hidden = !!p.song;
   $('load').disabled = $('make').disabled = $('play').disabled = true;
   setPictures(false);
+  // The last song's stage goes now, and the new one is the preview only once its
+  // song is in: settings changed meanwhile are kept, and given to it then (apply,
+  // below). Handed them before, a stage with no song yet drew nothing ever after.
+  preview = null; loaded = null; buffer = null;
+  previewFrame?.remove(); previewFrame = null;
   job(p.song ? 'LOADING · MEASURING THE SONG\'S LEVEL' : 'LOADING', p.song ? null : 0);
   try {
     plan = await readyPlan(p);
-    previewFrame?.remove();
     $('empty').hidden = true;
     const { frame, ready } = openStage(videoSeed(plan), screen);
     previewFrame = frame;
-    preview = await ready;
-    loaded = await preview.load(plan, settings.loopSeconds, f => job(`LOADING · RENDERING THE AUDIO ${Math.round(f * 100)}%`, f));
+    const stage = await ready;
+    const got = await stage.load(plan, settings.loopSeconds, f => job(`LOADING · RENDERING THE AUDIO ${Math.round(f * 100)}%`, f));
+    preview = stage; loaded = got;
     autoStyle = loaded.autoStyle;
     autoIntensity = loaded.autoIntensity;
     if (!ctx) ctx = new AudioContext({ sampleRate: SAMPLE_RATE });
@@ -176,7 +189,7 @@ async function load() {
 // ─── Settings to the stage ────────────────────────────────────────────────────
 function stageSettings() {
   return {
-    style: style(), look: settings.look, camera: settings.camera,
+    style: style(), look: settings.look, camera: settings.camera, variant: settings.variant,
     intensity: settings.intensity, grade: settings.grade,
     allow: settings.allow, strength: settings.strength, solo: settings.solo,
     titles: settings.titles,
@@ -447,10 +460,10 @@ choice('camera', 'camera');
 choice('grade', 'grade');
 choice('size', 'size');
 choice('fps', 'fps', Number);
+choice('blur', 'motionBlur', Number); // the shutter, in frames: 0 none
 
 $('intensity').addEventListener('input', e => { settings.intensity = e.target.value / 100; apply(); });
 $('intensity-auto').addEventListener('click', () => { settings.intensity = null; apply(); });
-$('motion-blur').addEventListener('change', e => { settings.motionBlur = e.target.checked; apply(); });
 $('titles-on').addEventListener('change', e => { settings.titles.on = e.target.checked; apply(); });
 for (const [id, card, field] of [['title-open', 'opening', 'title'], ['title-open-about', 'opening', 'about'], ['title-close', 'closing', 'title'], ['title-close-about', 'closing', 'about']]) {
   $(id).addEventListener('change', e => {
@@ -477,40 +490,153 @@ $('make').addEventListener('click', make);
 $('job-cancel').addEventListener('click', () => { if (making) make(); });
 $('job-close').addEventListener('click', () => endJob());
 window.addEventListener('keydown', e => {
-  if (e.key !== ' ' || e.target.closest('input, textarea')) return;
-  e.preventDefault();
-  if (!$('play').disabled) playing ? stop() : play();
+  if (e.target.closest('input, textarea') || e.metaKey || e.ctrlKey || e.altKey) return;
+  const key = e.key.toLowerCase();
+  if (key === ' ') { e.preventDefault(); if (!$('play').disabled) playing ? stop() : play(); }
+  else if (key === 's') shuffle();
+  else if (key === 'e') shuffleEffects();
+  else if (key === 'b') shuffleBack();
 });
 
-// The bench: each effect, whether the director may use it, its strength, and SOLO.
-const effectsEl = $('effects');
-for (const [name, label, hint] of EFFECTS) {
-  const allow = document.createElement('input');
-  allow.type = 'checkbox';
-  allow.dataset.effect = name;
-  allow.addEventListener('change', () => { settings.allow[name] = allow.checked; apply(); });
-  const nameEl = document.createElement('span');
-  nameEl.className = 'name'; nameEl.textContent = label;
-  const strength = document.createElement('input');
-  strength.type = 'range'; strength.min = 0; strength.max = 200; strength.step = 5; strength.dataset.effect = name;
-  strength.addEventListener('input', () => { settings.strength[name] = strength.value / 100; apply(); });
-  const value = document.createElement('span');
-  value.className = 'value'; value.dataset.effect = name;
-  const solo = document.createElement('button');
-  solo.className = 'btn solo'; solo.textContent = 'SOLO'; solo.dataset.effect = name;
-  solo.title = 'See this effect alone, at a steady strength';
-  solo.addEventListener('click', () => {
-    const on = settings.solo.includes(name);
-    settings.solo = on ? settings.solo.filter(n => n !== name) : [...settings.solo, name];
-    apply();
-  });
-  const hintEl = document.createElement('div');
-  hintEl.className = 'hint'; hintEl.textContent = hint;
-  effectsEl.append(allow, nameEl, strength, value, solo, hintEl);
+// ─── Shuffle ──────────────────────────────────────────────────────────────────
+// Another video of the same song at a press: a style, look, grade, intensity
+// and camera drawn at random, the effects too, and a new draw of the
+// director's shots (the variant). The effects are drawn as a person would
+// pick them: most of the style's own, at a strength somewhere either side of
+// its own (LOW, MID or HIGH), a guest or two from outside it (never two
+// screens -- CRT, VHS, film, halftone -- at once), and trails, spectrum and
+// shockwave rarely and LOW, as they're too much at full. BACK undoes a shuffle, as far back as
+// thirty.
+const SHUFFLED = ['look', 'style', 'camera', 'variant', 'intensity', 'grade', 'allow', 'strength', 'solo'];
+const GENTLE = new Set(['trails', 'spectrum', 'shock']);
+const SCREENS = new Set(['crt', 'vhs', 'film', 'halftone']);
+const backs = [];
+const pick = a => a[Math.floor(Math.random() * a.length)];
+const between = (a, b) => Math.round((a + Math.random() * (b - a)) * 20) / 20; // to 5%
+
+function remember() {
+  backs.push(JSON.parse(JSON.stringify(Object.fromEntries(SHUFFLED.map(k => [k, settings[k]])))));
+  if (backs.length > 30) backs.shift();
+  $('shuffle-back').disabled = false;
 }
 
+function drawEffects(st) {
+  const allow = {}, strength = {};
+  let guests = 0, screens = Object.keys(STYLE_FX[st] ?? {}).filter(n => SCREENS.has(n)).length;
+  for (const [n] of EFFECTS) {
+    const own = styleUses(st, n);
+    if (n === 'grade') continue;
+    if (EVENTS.has(n)) { if (n === 'slowmo' && Math.random() < 0.25) allow[n] = false; continue; }
+    if (n === 'letterbox') { if (!own && Math.random() < 0.1) allow[n] = true; continue; }
+    if (GENTLE.has(n)) {
+      const on = Math.random() < (own ? 0.4 : 0.1);
+      if (on !== own) allow[n] = on;
+      if (on) strength[n] = 0.5;
+    } else if (own) {
+      if (Math.random() < 0.2) allow[n] = false;
+      else strength[n] = pick([0.5, 1, 1, 1.5]);
+    } else if (guests < 3 && Math.random() < 0.15 && !(SCREENS.has(n) && screens)) {
+      allow[n] = true;
+      strength[n] = pick([0.5, 1]);
+      guests++;
+      if (SCREENS.has(n)) screens++;
+    }
+  }
+  settings.allow = allow; settings.strength = strength; settings.solo = [];
+}
+
+function shuffle() {
+  remember();
+  settings.style = Math.random() < 0.2 ? 'AUTO' : pick(Object.keys(STYLE_FX));
+  settings.look = Math.random() < 0.45 ? 'song' : pick(LOOK_NAMES.map(([v]) => v));
+  settings.camera = Math.random() < 0.85 ? 'directed' : 'orbit';
+  settings.grade = Math.random() < 0.4 ? 'auto' : pick(GRADE_NAMES);
+  settings.intensity = Math.random() < 0.4 ? null : between(0.6, 1.2);
+  settings.variant = 1 + Math.floor(Math.random() * 9999);
+  drawEffects(style());
+  apply();
+}
+function shuffleEffects() {
+  remember();
+  drawEffects(style());
+  apply();
+}
+function shuffleBack() {
+  if (!backs.length) return;
+  Object.assign(settings, backs.pop());
+  $('shuffle-back').disabled = !backs.length;
+  apply();
+}
+// The style's own effects at their own strengths, and the director's own shots.
+function shuffleReset() {
+  remember();
+  Object.assign(settings, { variant: 0, intensity: null, grade: 'auto', allow: {}, strength: {}, solo: [] });
+  apply();
+}
+$('shuffle').addEventListener('click', shuffle);
+$('shuffle-fx').addEventListener('click', shuffleEffects);
+$('shuffle-back').addEventListener('click', shuffleBack);
+$('shuffle-reset').addEventListener('click', shuffleReset);
+
+// The effects, in groups: each a row of a switch (in the video or not; the
+// style switches its own on), its name, how strongly (LOW, MID or HIGH: half,
+// all or one and a half of the style's own amount), and ALONE, to see it with
+// every other effect off. What an effect does shows in the line above the
+// list while it's pointed at. Choosing a strength switches an effect on.
+const effectsEl = $('effects');
+const ABOUT_FX = 'Point at an effect to read what it does.';
+const effectInfo = Object.fromEntries(EFFECTS.map(([n, label, hint]) => [n, { label, hint }]));
+function setOn(name, on) {
+  if (on === styleUses(style(), name)) delete settings.allow[name]; // as the style has it: the style's again
+  else settings.allow[name] = on;
+}
+for (const [group, names] of EFFECT_GROUPS) {
+  const head = document.createElement('div');
+  head.className = 'fx-group'; head.textContent = group;
+  effectsEl.append(head);
+  for (const name of names) {
+    const { label, hint } = effectInfo[name];
+    const row = document.createElement('div');
+    row.className = 'fx-row'; row.dataset.effect = name; row.title = hint;
+    row.innerHTML = `<button class="switch" role="switch" aria-label="${label}"></button><span class="name">${label}</span>`
+      + `<span class="levels">${STRENGTHS.map(([w, v]) => `<button data-level="${v}">${w}</button>`).join('')}</span>`
+      + `<button class="alone" title="See this effect with every other effect off">ALONE</button>`;
+    row.querySelector('.switch').addEventListener('click', () => { setOn(name, !(settings.allow[name] ?? styleUses(style(), name))); apply(); });
+    row.querySelector('.name').addEventListener('click', () => { setOn(name, !(settings.allow[name] ?? styleUses(style(), name))); apply(); });
+    for (const b of row.querySelectorAll('[data-level]')) b.addEventListener('click', () => {
+      settings.strength[name] = Number(b.dataset.level);
+      if (settings.strength[name] === 1) delete settings.strength[name];
+      setOn(name, true);
+      apply();
+    });
+    row.querySelector('.alone').addEventListener('click', () => {
+      const on = settings.solo.includes(name);
+      settings.solo = on ? settings.solo.filter(n => n !== name) : [...settings.solo, name];
+      apply();
+    });
+    row.addEventListener('mouseenter', () => { $('fx-about').textContent = `${label}: ${hint}`; });
+    row.addEventListener('mouseleave', () => { $('fx-about').textContent = ABOUT_FX; });
+    effectsEl.append(row);
+  }
+}
+$('fx-about').textContent = ABOUT_FX;
+// The line is as tall as the longest description, whichever is showing:
+// changing height as the pointer ran down the list, it pushed the list about.
+function sizeFxAbout() {
+  const el = $('fx-about'), was = el.textContent;
+  el.style.height = 'auto';
+  let tallest = 0;
+  for (const [, label, hint] of EFFECTS) { el.textContent = `${label}: ${hint}`; tallest = Math.max(tallest, el.offsetHeight); }
+  el.textContent = was;
+  el.style.height = `${tallest}px`;
+}
+document.fonts.ready.then(sizeFxAbout);
+let fxWidth = 0;
+new ResizeObserver(([e]) => { if (e.contentRect.width !== fxWidth) { fxWidth = e.contentRect.width; sizeFxAbout(); } }).observe($('effects'));
+$('fx-all').addEventListener('click', () => { settings.solo = []; apply(); });
+
 function showSettings() {
-  for (const [id, key] of [['look', 'look'], ['style', 'style'], ['camera', 'camera'], ['grade', 'grade'], ['size', 'size'], ['fps', 'fps']]) {
+  for (const [id, key] of [['look', 'look'], ['style', 'style'], ['camera', 'camera'], ['grade', 'grade'], ['size', 'size'], ['fps', 'fps'], ['blur', 'motionBlur']]) {
     $(id).querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === String(settings[key])));
   }
   $('style').querySelector('[data-v="AUTO"]').textContent = loaded ? `AUTO (${autoStyle})` : 'AUTO';
@@ -518,7 +644,6 @@ function showSettings() {
   const k = settings.intensity ?? autoIntensity;
   $('intensity').value = Math.round(k * 100);
   $('intensity-v').textContent = `${Math.round(k * 100)}%${settings.intensity === null ? ' AUTO' : ''}`;
-  $('motion-blur').checked = settings.motionBlur;
   $('titles-on').checked = settings.titles.on;
   $('title-open').value = settings.titles.opening.title;
   $('title-open-about').value = settings.titles.opening.about;
@@ -529,18 +654,21 @@ function showSettings() {
   $('thumb-name').checked = settings.youtube.thumbName;
   $('banner-name').value = settings.youtube.bannerName;
   $('banner-line').value = settings.youtube.bannerLine;
-  for (const el of effectsEl.querySelectorAll('[data-effect]')) {
-    const n = el.dataset.effect, s = settings.strength[n] ?? 1;
-    if (el.type === 'checkbox') el.checked = settings.allow[n] !== false;
-    else if (el.type === 'range') el.value = Math.round(s * 100);
-    else if (el.classList.contains('value')) el.textContent = `${Math.round(s * 100)}%`;
-    else el.classList.toggle('on', settings.solo.includes(n));
+  for (const row of effectsEl.querySelectorAll('.fx-row')) {
+    const n = row.dataset.effect, on = settings.allow[n] ?? styleUses(style(), n);
+    const level = nearestStrength(settings.strength[n] ?? 1);
+    row.classList.toggle('on', on);
+    row.querySelector('.switch').setAttribute('aria-checked', on);
+    for (const b of row.querySelectorAll('[data-level]')) b.classList.toggle('chosen', Number(b.dataset.level) === level);
+    row.querySelector('.alone').classList.toggle('chosen', settings.solo.includes(n));
   }
+  $('fx-solo').hidden = !settings.solo.length;
+  $('fx-solo-text').textContent = `SEEING ${settings.solo.map(n => effectInfo[n]?.label ?? n).join(', ')} ALONE`;
   const [vw, vh] = outSize();
   const secs = loaded?.duration ?? 0;
   const mb = secs ? ((videoBitrate(vw, vh, settings.fps) + 320_000) * secs / 8 / 1e6) : 0;
   showYoutube();
-  $('video-about').textContent = `${vw}×${vh} · ${settings.fps} FPS${settings.motionBlur ? ' · MOTION BLUR' : ''}${secs ? ` · ${fmt(secs)} · ABOUT ${Math.round(mb)} MB` : ''}`;
+  $('video-about').textContent = `${vw}×${vh} · ${settings.fps} FPS${settings.motionBlur ? (settings.motionBlur > 1 ? ' · DREAMY BLUR' : ' · MOTION BLUR') : ''}${secs ? ` · ${fmt(secs)} · ABOUT ${Math.round(mb)} MB` : ''}`;
 }
 
 // ─── Start ────────────────────────────────────────────────────────────────────

@@ -7,7 +7,7 @@ import { transport } from '../audio/transport.js';
 import { buildClosed } from '../audio/voices/sweep.js';
 import { seeded, hashSeed } from '../random.js';
 import { fx } from './fx.js';
-import { EFFECTS as CATALOG, STYLE_ABOUT } from './catalog.js';
+import { EFFECTS as CATALOG, EVENTS, STYLE_FX, GUEST } from './catalog.js';
 
 // ─── The director ─────────────────────────────────────────────────────────────
 // Makes a song into a music video: the camera's shots, the look, and how much
@@ -45,61 +45,67 @@ const ROLE = {
 };
 // How strongly the music-driven effects work in each role.
 const ROLE_LEVEL = { intro: 0.4, low: 0.6, mid: 0.8, rise: 0.85, peak: 1, break: 0.5, outro: 0.45 };
-const TRAIL_LEVEL = { intro: 1, low: 1, mid: 1, rise: 0.6, peak: 0.8, break: 1.7, outro: 1.1 };
+// How much warp each kind of section has, and how fast: arriving, it's under
+// way; a build goes faster and faster (see direct); the drop flies; a breakdown
+// all but stops.
+const WARP_LEVEL = { intro: 0.7, low: 0.35, mid: 0.55, rise: 1, peak: 0.9, break: 0.2, outro: 0.6 };
+const WARP_SPEED = { intro: 0.6, low: 0.45, mid: 0.7, rise: 0.4, peak: 1.6, break: 0.15, outro: 0.5 };
+const TRAIL_LEVEL = { intro: 1, low: 1, mid: 1, rise: 0.6, peak: 0.8, break: 1.25, outro: 1.1 };
 
-// The effects a style can use, and how much (before the role's level). The
-// "texture" ones (film, CRT, VHS, grade, letterbox) hold all video.
-const TEXTURE = new Set(['crt', 'vhs', 'film', 'grade', 'letterbox']);
-const EFFECTS = CATALOG.map(([name]) => name).filter(n => n !== 'flash' && n !== 'slowmo'); // events, below
+// The effects a style uses, and how much (before the role's level), are in
+// catalog.js (STYLE_FX), where the studio reads them too. The "texture" ones
+// (film, CRT, VHS, light leaks, halftone, grade, letterbox) hold all video.
+const TEXTURE = new Set(['crt', 'vhs', 'film', 'leaks', 'halftone', 'grade', 'letterbox']);
+const EFFECTS = CATALOG.map(([name]) => name).filter(n => !EVENTS.has(n)); // events, below
 
 export const STYLES = {
   DRIFT: {
     cut: null, glide: 7, dissolve: 5,
     shots: { intro: ['arrive'], low: ['drift', 'wide', 'top'], mid: ['drift', 'orbit'], rise: ['drift'], peak: ['orbit', 'top', 'wide'], break: ['wide', 'top'], outro: ['leave'] },
-    looks: { intro: ['orrery'], low: ['orrery', 'orrery', 'tunnel'], mid: ['orrery', 'kaleidoscope'], rise: ['orrery'], peak: ['kaleidoscope', 'hexagons'], break: ['tunnel', 'orrery'], outro: ['orrery'] },
-    fx: { trails: 0.55, lens: 0.3, defocus: 0.4, glints: 0.15, film: 0.25, grade: 0.6 },
+    looks: { intro: ['orrery'], low: ['orrery', 'orrery', 'tunnel'], mid: ['orrery', 'kaleidoscope', 'triangles'], rise: ['orrery'], peak: ['kaleidoscope', 'hexagons', 'mirrors'], break: ['tunnel', 'orrery', 'mirrors'], outro: ['orrery'] },
+    fx: STYLE_FX.DRIFT,
     grade: 'dream', impact: 0, shake: 0,
   },
   CLUB: {
     cut: { low: 8, mid: 8, rise: 0, peak: 4, break: 16 }, glide: 0, dissolve: 0,
     shots: { intro: ['arrive'], low: ['orbit', 'ring', 'low'], mid: ['orbit', 'ring', 'dutch', 'low'], rise: ['push'], peak: ['close', 'orbit', 'top', 'dutch', 'ring'], break: ['wide', 'top'], outro: ['leave'] },
-    looks: { intro: ['orrery'], low: ['orrery'], mid: ['orrery', 'orrery', 'mirror'], rise: ['orrery', 'tunnel'], peak: ['orrery', 'orrery', 'kaleidoscope', 'hexagons', 'squares', 'mirrors'], break: ['orrery', 'tunnel'], outro: ['orrery'] },
-    fx: { trails: 0.25, lens: 0.5, shock: 0.8, defocus: 1, glints: 0.1, streaks: 0.3, aberration: 0.6, film: 0.1, grade: 0.7 },
+    looks: { intro: ['orrery'], low: ['orrery'], mid: ['orrery', 'orrery', 'mirror', 'mirrors'], rise: ['orrery', 'tunnel', 'warp', 'warp'], peak: ['orrery', 'kaleidoscope', 'hexagons', 'squares', 'shards', 'mirrors', 'mirrors', 'warp'], break: ['orrery', 'tunnel', 'mirrors'], outro: ['orrery'] },
+    fx: STYLE_FX.CLUB,
     grade: 'cool', impact: 1, shake: 1,
   },
   DISCO: {
     cut: { low: 8, mid: 4, rise: 0, peak: 4, break: 8 }, glide: 0, dissolve: 0,
     shots: { intro: ['arrive'], low: ['orbit', 'dutch', 'ring'], mid: ['dutch', 'orbit', 'close'], rise: ['push'], peak: ['dutch', 'close', 'top', 'orbit'], break: ['wide', 'top'], outro: ['leave'] },
-    looks: { intro: ['orrery'], low: ['orrery'], mid: ['orrery', 'mirror'], rise: ['orrery'], peak: ['orrery', 'squares', 'kaleidoscope', 'mirror', 'hexagons'], break: ['orrery', 'kaleidoscope'], outro: ['orrery'] },
-    fx: { trails: 0.3, lens: 0.25, shock: 0.4, defocus: 0.8, glints: 0.85, streaks: 0.2, aberration: 0.25, film: 0.15, grade: 0.8 },
+    looks: { intro: ['orrery'], low: ['orrery'], mid: ['orrery', 'mirror', 'triangles'], rise: ['orrery', 'warp'], peak: ['orrery', 'squares', 'kaleidoscope', 'mirror', 'hexagons', 'triangles', 'mirrors'], break: ['orrery', 'kaleidoscope', 'mirrors'], outro: ['orrery'] },
+    fx: STYLE_FX.DISCO,
     grade: 'warm', impact: 0.7, shake: 0.5,
   },
   RETRO: {
     cut: { low: 8, mid: 8, rise: 0, peak: 4, break: 8 }, glide: 0, dissolve: 0,
     shots: { intro: ['arrive'], low: ['ring', 'low', 'orbit'], mid: ['ring', 'orbit', 'low'], rise: ['push'], peak: ['ring', 'top', 'close', 'low'], break: ['wide', 'ring'], outro: ['leave'] },
-    looks: { intro: ['orrery'], low: ['orrery'], mid: ['orrery', 'mirror'], rise: ['tunnel'], peak: ['orrery', 'mirror', 'kaleidoscope', 'tunnel'], break: ['orrery'], outro: ['orrery'] },
-    fx: { trails: 0.35, lens: 0.3, shock: 0.4, defocus: 0.8, glints: 0.2, streaks: 0.8, aberration: 0.4, crt: 0.8, grade: 0.9 },
+    looks: { intro: ['orrery'], low: ['orrery'], mid: ['orrery', 'mirror'], rise: ['tunnel', 'warp', 'warp'], peak: ['orrery', 'mirror', 'kaleidoscope', 'tunnel', 'mirrors', 'warp'], break: ['orrery', 'mirrors'], outro: ['orrery'] },
+    fx: STYLE_FX.RETRO,
     grade: 'neon', impact: 0.6, shake: 0.4,
   },
   FILM: {
     cut: { low: 16, mid: 16, rise: 0, peak: 8, break: 16 }, glide: 0, dissolve: 2,
     shots: { intro: ['arrive'], low: ['orbit', 'wide', 'low'], mid: ['orbit', 'close'], rise: ['push'], peak: ['close', 'orbit', 'top'], break: ['wide'], outro: ['leave'] },
-    looks: { intro: ['orrery'], low: ['orrery'], mid: ['orrery'], rise: ['orrery'], peak: ['orrery', 'kaleidoscope'], break: ['orrery'], outro: ['orrery'] },
-    fx: { trails: 0.3, lens: 0.2, shock: 0.15, defocus: 0.6, glints: 0.1, film: 0.75, vhs: 0.3, grade: 0.8 },
+    looks: { intro: ['orrery'], low: ['orrery'], mid: ['orrery'], rise: ['orrery'], peak: ['orrery', 'kaleidoscope', 'mirrors'], break: ['orrery'], outro: ['orrery'] },
+    fx: STYLE_FX.FILM,
     grade: 'warm', impact: 0.3, shake: 0,
   },
   CINEMA: {
     cut: null, glide: 5, dissolve: 3,
     shots: { intro: ['arrive'], low: ['wide', 'low', 'drift'], mid: ['orbit', 'low'], rise: ['push'], peak: ['close', 'low', 'top'], break: ['wide', 'top'], outro: ['leave'] },
-    looks: { intro: ['orrery'], low: ['orrery'], mid: ['orrery'], rise: ['orrery'], peak: ['orrery', 'hexagons'], break: ['orrery'], outro: ['orrery'] },
-    fx: { trails: 0.3, lens: 0.6, shock: 0.2, defocus: 0.6, streaks: 0.6, film: 0.3, grade: 0.8, letterbox: 1 },
+    looks: { intro: ['orrery'], low: ['orrery'], mid: ['orrery'], rise: ['orrery', 'warp'], peak: ['orrery', 'hexagons', 'mirrors', 'warp'], break: ['orrery', 'mirrors'], outro: ['orrery'] },
+    fx: STYLE_FX.CINEMA,
     grade: 'teal', impact: 0.5, shake: 0,
   },
   GLITCH: {
     cut: { low: 4, mid: 4, rise: 0, peak: 2, break: 8 }, glide: 0, dissolve: 0,
     shots: { intro: ['arrive'], low: ['low', 'close', 'ring'], mid: ['low', 'close', 'dutch'], rise: ['push'], peak: ['close', 'low', 'top', 'dutch'], break: ['wide', 'top'], outro: ['leave'] },
-    looks: { intro: ['orrery'], low: ['orrery', 'mirror'], mid: ['orrery', 'mirror'], rise: ['tunnel'], peak: ['orrery', 'mirror', 'squares', 'mirrors', 'kaleidoscope'], break: ['orrery'], outro: ['orrery'] },
-    fx: { trails: 0.2, lens: 0.8, shock: 0.7, defocus: 0.8, aberration: 0.8, glitch: 0.8, vhs: 0.15, grade: 0.7 },
+    looks: { intro: ['orrery'], low: ['orrery', 'mirror'], mid: ['orrery', 'mirror', 'shards'], rise: ['tunnel', 'warp'], peak: ['orrery', 'mirror', 'squares', 'mirrors', 'kaleidoscope', 'shards'], break: ['orrery', 'mirrors'], outro: ['orrery'] },
+    fx: STYLE_FX.GLITCH,
     grade: 'acid', glitchColour: 0.8, impact: 1, shake: 0.8,
   },
   // Colour above all: the folds and tiles, the trails leaving rainbows
@@ -108,8 +114,8 @@ export const STYLES = {
   PRISM: {
     cut: { low: 8, mid: 4, rise: 0, peak: 4, break: 8 }, glide: 0, dissolve: 1,
     shots: { intro: ['arrive'], low: ['orbit', 'ring', 'drift'], mid: ['orbit', 'dutch', 'ring'], rise: ['push'], peak: ['close', 'top', 'orbit', 'dutch'], break: ['wide', 'top'], outro: ['leave'] },
-    looks: { intro: ['orrery'], low: ['orrery', 'kaleidoscope'], mid: ['kaleidoscope', 'hexagons', 'mirror'], rise: ['tunnel'], peak: ['kaleidoscope', 'hexagons', 'squares', 'mirrors'], break: ['kaleidoscope', 'tunnel'], outro: ['orrery'] },
-    fx: { trails: 0.45, spectrum: 1, lens: 0.3, shock: 0.5, defocus: 0.6, glints: 0.6, streaks: 0.3, aberration: 0.5, glitch: 0.25, grade: 0.9 },
+    looks: { intro: ['orrery'], low: ['orrery', 'kaleidoscope', 'triangles'], mid: ['kaleidoscope', 'hexagons', 'mirror', 'triangles', 'mirrors'], rise: ['tunnel', 'warp'], peak: ['kaleidoscope', 'hexagons', 'squares', 'triangles', 'mirrors', 'mirrors'], break: ['kaleidoscope', 'tunnel', 'mirrors'], outro: ['orrery'] },
+    fx: STYLE_FX.PRISM,
     grade: 'prism', glitchColour: 1, impact: 0.8, shake: 0.4,
   },
 };
@@ -147,7 +153,11 @@ const SHOTS = {
   arrive:(s, d, k) => { const u = easeOut(Math.min(1, s / d)); return { r: 24 - 16.5 * u, a: k.az + 0.05 * s, y: 7 - 5.5 * u, ty: 0, fov: 45 + 15 * u, roll: 0 }; },
   leave: (s, d, k) => { const u = easeIn(Math.min(1, s / d)); return { r: 7.5 + 14.5 * u, a: k.az + 0.06 * s, y: 1.5 + 4.5 * u, ty: 0, fov: 60 - 10 * u, roll: 0 }; },
   push:  (s, d, k) => { const u = easeIn(Math.min(1, s / d)); return { r: 9.5 - 4.3 * u, a: k.az + k.dir * 0.06 * s, y: 1.6 - 0.9 * u, ty: 0, fov: 55 + 9 * u, roll: 0 }; },
+  // The WARP look's: flying in at the planet from far off, the whole shot, slowing as it comes.
+  fly:   (s, d, k) => { const x = Math.min(1, s / d), u = 1 - (1 - x) ** 1.5; return { r: 20 - 14 * u, a: k.az + k.dir * 0.04 * s, y: 2.6 - 1.4 * u, ty: 0, fov: 56 + 6 * u, roll: 0 }; },
 };
+// The shots where the camera moves in: the only ones the warp flies in (see direct).
+const FLIES = new Set(['arrive', 'push', 'fly']);
 const turnTo = (from, to) => ((to - from) % (Math.PI * 2) + Math.PI * 3) % (Math.PI * 2) - Math.PI;
 function blendPose(a, b, x) {
   const m = (p, q) => p + (q - p) * x;
@@ -158,10 +168,11 @@ function blendPose(a, b, x) {
 // ─── The plan ─────────────────────────────────────────────────────────────────
 // `take`: { cut, duration } -- where the video starts in the render, and how
 // long it is. `options`: { style, look ('song' or one of fx.LOOKS or 'mirrors'),
-// camera ('directed' | 'orbit'), seed }.
+// camera ('directed' | 'orbit'), seed, variant }. The variant (0, or SHUFFLE's
+// draw) makes another plan from the same song and style: other shots, looks.
 export function planVideo(take, options) {
   const style = STYLES[options.style] ?? STYLES.CLUB;
-  const r = seeded(hashSeed('video', options.seed, options.style));
+  const r = seeded(options.variant ? hashSeed('video', options.seed, options.style, options.variant) : hashSeed('video', options.seed, options.style));
   const pick = a => a[Math.floor(r() * a.length)];
   const spb = transport.timeAt(1) - transport.timeAt(0); // seconds a beat
   const at = b => transport.timeAt(b) - take.cut; // a beat's time in the video
@@ -201,10 +212,9 @@ export function planVideo(take, options) {
       const kind = options.camera === 'orbit' ? 'orbit' : pick(kinds);
       // In a peak that cuts, the look changes every other cut.
       if (n && sec.role === 'peak' && options.look === 'song' && r() < 0.5) look = lookFor();
-      // 3D mirrors are geometry, not a fold of the frame: they can't dissolve, only cut.
-      if (look === 'mirrors' && style.dissolve) look = 'kaleidoscope';
       shots.push({
-        t0: t, t1: Math.min(sec.t1, t + len, take.duration), sec, kind, look,
+        // The WARP look is a flight in, whatever the camera: without one, the streaks read as coming out of the planet.
+        t0: t, t1: Math.min(sec.t1, t + len, take.duration), sec, kind: look === 'warp' ? 'fly' : kind, look,
         k: { az: r() * Math.PI * 2, dir: r() < 0.5 ? -1 : 1, ph: r() * 10 },
         symmetry: Math.floor(r() * 3),
         lookFrom: lastLook,
@@ -245,8 +255,10 @@ export function directScene(plan, t) {
 }
 
 // After it: the camera and the effects, for time `t` of the video.
-// `amounts(name, level)` lets the bench scale or solo each effect (see stage.js).
-export function direct(plan, t, dt, intensity, amounts) {
+// `amounts(name, level)` lets the bench scale or solo each effect (see stage.js);
+// `added` names the effects ticked on the bench, which a style without them
+// takes at their GUEST level.
+export function direct(plan, t, dt, intensity, amounts, added = {}) {
   const { style, shots, take, options } = plan;
   const i = shotAt(plan, t), shot = shots[i];
   if (!shot) return;
@@ -260,7 +272,7 @@ export function direct(plan, t, dt, intensity, amounts) {
     const x = Math.min(1, (t - shot.t0) / style.glide);
     if (x < 1) pose = blendPose(poseOf(prev, t), pose, ease(x));
   }
-  if (options.camera !== 'orbit') { // otherwise the live view's orbit (animate.js) stands
+  if (options.camera !== 'orbit' || shot.kind === 'fly') { // otherwise the live view's orbit (animate.js) stands
     const hits = music.hits;
     // A kick shakes the camera a little, in the styles that hit.
     const shake = style.shake * intensity * hits.kick * 0.06;
@@ -279,11 +291,14 @@ export function direct(plan, t, dt, intensity, amounts) {
   }
 
   // ── The look ──
-  const dissolve = style.dissolve;
+  // 3D mirrors are geometry, not a fold of the frame: into or out of them, a cut.
+  const dissolve = shot.look === 'mirrors' || shot.lookFrom === 'mirrors' ? 0 : style.dissolve;
   const into = Math.min(1, dissolve ? (t - shot.t0) / dissolve : 1);
   fx.look.from = into < 1 ? shot.lookFrom : shot.look;
-  fx.look.to = shot.look === 'mirrors' ? 'orrery' : shot.look;
-  if (fx.look.from === 'mirrors') fx.look.from = 'orrery';
+  // The 3D mirrors and the warp are in the scene: the frame isn't folded for either.
+  const unfolded = l => (l === 'mirrors' || l === 'warp' ? 'orrery' : l);
+  fx.look.to = unfolded(shot.look);
+  fx.look.from = unfolded(fx.look.from);
   fx.look.mix = into;
   // The tunnel falls faster through a build, slowest in a breakdown.
   const through = Math.min(1, Math.max(0, (beat - sec.start) / Math.max(1, sec.beats)));
@@ -313,7 +328,7 @@ export function direct(plan, t, dt, intensity, amounts) {
   // ── Effects ──
   const level = ROLE_LEVEL[role] ?? 0.7;
   for (const name of EFFECTS) {
-    let v = style.fx[name] ?? 0;
+    let v = style.fx[name] ?? (added[name] === true ? GUEST[name] ?? 0 : 0);
     if (name === 'defocus') {
       // Exactly the filter the build shuts (sweep.js): blur while it's shut.
       // Eased in over the build's first beat, where the filter snaps shut:
@@ -322,13 +337,47 @@ export function direct(plan, t, dt, intensity, amounts) {
       const into = song.current ? beat - (song.sectionAt(beat)?.start ?? 0) : 1;
       v *= Math.min(1, shut / 0.8) * ease(Math.min(1, Math.max(0, into)));
     } else if (name === 'trails') v *= TRAIL_LEVEL[role] ?? 1;
+    else if (name === 'warp') v *= WARP_LEVEL[role] ?? 0.6;
     else if (!TEXTURE.has(name)) v *= level;
     if (name !== 'grade' && name !== 'letterbox') v *= intensity;
     fx[name] = amounts(name, v);
   }
+  // The warp flies with the camera: only where it moves in (an arrival, a
+  // build's push, the WARP look's flight), the streaks coming on from the
+  // way it's going. Anywhere else -- the camera circling, or still -- they
+  // read as specks drifting by, or as coming out of the planet, not as
+  // speed. (Eased across a glide from one shot to the next.) And down the
+  // tunnel, whatever the camera does: the tunnel is a flight of its own,
+  // the streaks drawn over it (fx.js), flying out of its middle with its rings.
+  {
+    const flies = s => (s && FLIES.has(s.kind) && (options.camera !== 'orbit' || s.kind === 'fly') ? 1 : 0);
+    let flying = flies(shot);
+    if (prev && style.glide) {
+      const x = Math.min(1, (t - shot.t0) / style.glide);
+      if (x < 1) flying = flies(prev) + (flying - flies(prev)) * ease(x);
+    }
+    const tunnel = (shot.look === 'tunnel' ? into : 0) + (shot.lookFrom === 'tunnel' && into < 1 ? 1 - into : 0);
+    // (Down the tunnel, plain to see whenever the warp's on at all: a quiet section's level would all but lose it.)
+    const down = fx.warp > 0 ? tunnel * amounts('warp', (0.75 + 0.35 * (WARP_LEVEL[role] ?? 0.6)) * intensity) : 0;
+    fx.warp = Math.max(fx.warp * flying, down);
+    // The warp's speed: a build's rising from a crawl to past the drop's;
+    // never down the tunnel to a crawl, where a slow streak is a dot lost in its rings.
+    fx.warpSpeed = role === 'rise' ? 0.4 + 1.8 * through * through : WARP_SPEED[role] ?? 0.6;
+    if (down > 0) fx.warpSpeed = Math.max(fx.warpSpeed, role === 'break' ? 0.5 : 1);
+  }
+  // The WARP look: the orrery, flying in, at full whatever the style (eased in
+  // as the look dissolves in; gone at the cut out, as the flight ends there).
+  const warpLook = shot.look === 'warp' ? into : 0;
+  if (warpLook > 0) {
+    fx.warp = Math.max(fx.warp, 1.1 * warpLook);
+    fx.warpSpeed = Math.max(fx.warpSpeed, role === 'break' ? 0.5 : 1.1);
+  }
   fx.gradeKind = style.grade;
   fx.glitchColour = style.glitchColour ?? 0.5;
   fx.flash = amounts('flash', flash);
+  fx.punch = punch;
+  fx.beat = beat;
+  fx.sectionAge = t - sec.t0;
   fx.fade = Math.min(1, fade);
 }
 

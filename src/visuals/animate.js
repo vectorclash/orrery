@@ -59,7 +59,7 @@ export function updateFrame(t, dt) {
   updateWaveform(dt);
   updateSpectrum(freqData);
   updateCore({ energy, hue, dt, fade, t });
-  updateMirrors({ dt });
+  updateMirrors({ dt, t });
   updateChord({ hue, dt, t }); // before the ring, which it lights
   updateRing({ hue, dt, t });
   updateStars(energy, bass, hue, t);
