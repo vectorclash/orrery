@@ -496,6 +496,15 @@ window.addEventListener('keydown', e => {
   else if (key === 'e') shuffleEffects();
   else if (key === 'b') shuffleBack();
 });
+// Leaving the page loses the song's render, a video being made, and a made
+// video's download (its file is cleared at the next start): with a song in,
+// the browser asks first. (Its own wording; it asks only once the page has
+// been clicked or typed in, which loading a song always has been.)
+window.addEventListener('beforeunload', e => {
+  if (!plan && !making) return;
+  e.preventDefault();
+  e.returnValue = ''; // older Safari asks only when this is set
+});
 
 // ─── Shuffle ──────────────────────────────────────────────────────────────────
 // Another video of the same song at a press: a style, look, grade, intensity
