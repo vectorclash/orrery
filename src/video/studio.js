@@ -32,7 +32,7 @@ const defaults = {
   allow: {}, strength: {}, solo: [],
   titles: { on: false, opening: { title: 'Orrery', about: '' }, closing: { title: 'Orrery', about: 'orrery.vectorclash.com' } },
   size: '1920x1080', fps: 30, motionBlur: 0, link: '', loopSeconds: 60,
-  youtube: { names: {}, given: {}, thumbName: true, bannerName: 'ORRERY', bannerLine: 'Generative music & visuals · orrery.vectorclash.com' },
+  youtube: { names: {}, given: {}, thumbName: true, thumbLogo: true, bannerLine: 'Generative music & visuals · orrery.vectorclash.com' },
 };
 // `v`: the settings' version. Before 2, titles were on by default and saved
 // as on with everything else, so that one is forgotten: off is the default now.
@@ -436,12 +436,11 @@ for (const b of document.querySelectorAll('[data-copy]')) {
   });
 }
 $('thumb-name').addEventListener('change', e => { settings.youtube.thumbName = e.target.checked; save(); });
-for (const [id, key] of [['banner-name', 'bannerName'], ['banner-line', 'bannerLine']]) {
-  $(id).addEventListener('change', e => { settings.youtube[key] = e.target.value; save(); });
-}
-$('thumb').addEventListener('click', () => picture(THUMB, f => thumbnail(f, settings.youtube.thumbName ? songName() : ''), `${stem()}_thumbnail.jpg`));
+$('thumb-logo').addEventListener('change', e => { settings.youtube.thumbLogo = e.target.checked; save(); });
+$('banner-line').addEventListener('change', e => { settings.youtube.bannerLine = e.target.value; save(); });
+$('thumb').addEventListener('click', () => picture(THUMB, f => thumbnail(f, settings.youtube.thumbName ? songName() : '', { mark: settings.youtube.thumbLogo }), `${stem()}_thumbnail.jpg`));
 $('avatar').addEventListener('click', () => picture(AVATAR, avatar, 'orrery_avatar.png'));
-$('banner').addEventListener('click', () => picture(BANNER, f => banner(f, { name: settings.youtube.bannerName, line: settings.youtube.bannerLine }), 'orrery_banner.jpg'));
+$('banner').addEventListener('click', () => picture(BANNER, f => banner(f, { line: settings.youtube.bannerLine }), 'orrery_banner.jpg'));
 
 // ─── Controls ─────────────────────────────────────────────────────────────────
 function choice(id, key, parse = v => v) {
@@ -652,7 +651,7 @@ function showSettings() {
   $('loop-seconds').value = settings.loopSeconds;
   $('yt-name').value = songName();
   $('thumb-name').checked = settings.youtube.thumbName;
-  $('banner-name').value = settings.youtube.bannerName;
+  $('thumb-logo').checked = settings.youtube.thumbLogo;
   $('banner-line').value = settings.youtube.bannerLine;
   for (const row of effectsEl.querySelectorAll('.fx-row')) {
     const n = row.dataset.effect, on = settings.allow[n] ?? styleUses(style(), n);

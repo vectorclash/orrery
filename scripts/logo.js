@@ -10,7 +10,8 @@
 // same in any tool. The wordmark is Courier Prime, the site's font, turned into outlines
 // (scripts/logo-glyphs.json, taken from fonts/courier-prime-400.woff2).
 //
-// Writes brand/ (the source files: marks and lockups, for dark and light grounds) and the
+// Writes brand/ (the source files: marks and lockups, for dark and light grounds, and YouTube's
+// video watermark) and the
 // site's icons in images/ (favicon, Apple touch icon, the social preview image). The PNGs are
 // drawn by headless Chrome; without it the SVGs are still written and the PNGs skipped.
 // Last, it stamps index.html's links to the icons with a hash of each (?v=…): browsers keep
@@ -232,7 +233,10 @@ function main() {
   png(svgPage(tileSVG(m, 14), 180, 180), 180, 180, path.join(IMAGES, 'apple-touch-icon.png'));
   png(ogHTML(stackedSVG(m, INK)), 1200, 630, path.join(IMAGES, 'og.png'));
   png(svgPage(tileSVG(m, 12), 800, 800), 800, 800, path.join(BRAND, 'orrery-avatar-800.png'));
-  console.log('images/favicon-32.png, images/favicon-16.png, images/apple-touch-icon.png, images/og.png, brand/orrery-avatar-800.png');
+  // YouTube's video watermark, 150×150 and shown at a third of that over the video: the
+  // favicon's small mark with its faint dark edge, so it holds over a bright frame too.
+  png(svgPage(faviconSVG(), 150, 150), 150, 150, path.join(BRAND, 'orrery-watermark-150.png'), true);
+  console.log('images/favicon-32.png, images/favicon-16.png, images/apple-touch-icon.png, images/og.png, brand/orrery-avatar-800.png, brand/orrery-watermark-150.png');
   stampIcons();
 }
 

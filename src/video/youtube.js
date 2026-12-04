@@ -186,13 +186,45 @@ async function canvasFor(frame, width, height) {
 }
 const blobOf = (canvas, type, quality) => new Promise(res => canvas.toBlob(res, type, quality));
 
-// The thumbnail: the frame, and the song's name large, low on the left, as the opening card is set.
-export async function thumbnail(frame, name) {
+// The logo (scripts/logo.js writes these): the mark, the lockup of the mark
+// beside the name, and the small mark with a faint dark edge (the favicon),
+// for where it's seen small over the picture. Drawn from the SVG's own text with the size set on
+// it, so it's rasterised at the size it's drawn: Safari draws an SVG image at
+// its own size and then scales it, which would blur it.
+const LOGO = {
+  mark: new URL('../../images/logo-mark.svg', import.meta.url),
+  lockup: new URL('../../images/logo-lockup.svg', import.meta.url),
+  small: new URL('../../images/favicon.svg', import.meta.url),
+};
+const INK = '#e4edf6', GROUND = '#0a0a0f';
+async function logo(which, height) {
+  const svg = await (await fetch(LOGO[which])).text();
+  const [, , vw, vh] = svg.match(/viewBox="([^"]+)"/)[1].trim().split(/[\s,]+/).map(Number);
+  const width = height * vw / vh;
+  const img = new Image();
+  img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg.replace('<svg ', `<svg width="${width}" height="${height}" `));
+  await img.decode();
+  return { img, width, height };
+}
+// A soft dark halo under the logo, so it holds over a bright patch of the frame.
+function withHalo(g, blur, draw) {
+  g.save();
+  g.shadowColor = 'rgba(0, 0, 0, 0.75)';
+  g.shadowBlur = blur;
+  draw();
+  g.restore();
+}
+
+// The thumbnail: the frame, and the song's name large, low on the left, as
+// the opening card is set; the mark small in the top-left corner, where the
+// site keeps it (YouTube puts the length bottom right, and its own buttons
+// top right).
+export async function thumbnail(frame, name, { mark = true } = {}) {
   const [w, h] = THUMB;
   const { canvas, g } = await canvasFor(frame, w, h);
+  const margin = Math.round(h * 0.08);
   const text = name?.trim().toUpperCase();
   if (text) {
-    const margin = Math.round(h * 0.08);
     let px = 104;
     while (px > 40 && measure(g, text, px, 0.12) > w - 2 * margin) px -= 4;
     // A shade under the words, so they read at the size a thumbnail is seen.
@@ -201,10 +233,15 @@ export async function thumbnail(frame, name) {
     shade.addColorStop(1, 'rgba(0, 0, 0, 0.6)');
     g.fillStyle = shade;
     g.fillRect(0, 0, w, h);
-    g.fillStyle = '#e4edf6';
+    g.fillStyle = INK;
     g.shadowColor = 'rgba(0, 0, 0, 0.7)';
     g.shadowBlur = 24;
     spaced(g, text, margin, h - margin, px, 0.12);
+    g.shadowBlur = 0;
+  }
+  if (mark) {
+    const m = await logo('small', Math.round(h * 0.15));
+    withHalo(g, 20, () => g.drawImage(m.img, margin * 0.75, margin * 0.75, m.width, m.height));
   }
   return jpegUnder(canvas, THUMB_MAX_BYTES);
 }
@@ -219,35 +256,70 @@ async function jpegUnder(canvas, max) {
   return blobOf(canvas, 'image/jpeg', 0.5);
 }
 
-// The avatar: the frame alone (YouTube crops it to a circle).
+// The avatar: the mark, on the frame. YouTube crops it to a circle and shows
+// it as small as 24 px, so the mark is large, centred on its planet (the
+// circle's centre), and the frame behind it is darkened and blurred to a
+// glow of the song's colours, with nothing sharp to compete.
 export async function avatar(frame) {
-  const { canvas } = await canvasFor(frame, ...AVATAR);
+  const [w, h] = AVATAR;
+  const { canvas, g } = await canvasFor(frame, w, h);
+  const img = new Image();
+  img.src = frame;
+  await img.decode();
+  g.fillStyle = GROUND;
+  g.fillRect(0, 0, w, h);
+  g.filter = `blur(${Math.round(w * 0.03)}px) brightness(0.55) saturate(1.3)`;
+  // The middle of the frame, where the planet is, a little larger than the square.
+  const side = Math.min(img.width, img.height) * 0.8;
+  g.drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, -w * 0.06, -h * 0.06, w * 1.12, h * 1.12);
+  g.filter = 'none';
+  const m = await logo('mark', Math.round(h * 0.8));
+  withHalo(g, 30, () => g.drawImage(m.img, (w - m.width) / 2, (h - m.height) / 2, m.width, m.height));
   return blobOf(canvas, 'image/png');
 }
 
-// The banner: the frame, with the name and a line under it in the middle of
+// The banner: the frame, with the logo and a line under it in the middle of
 // the strip every device shows, on a band of shade so they read over the picture.
-export async function banner(frame, { name = 'ORRERY', line = '' } = {}) {
+export async function banner(frame, { line = '' } = {}) {
   const [w, h] = BANNER, [sw, sh] = BANNER_SAFE;
   const { canvas, g } = await canvasFor(frame, w, h);
-  if (name || line) {
-    const cy = h / 2;
-    const band = g.createLinearGradient(0, cy - sh * 0.7, 0, cy + sh * 0.7);
-    band.addColorStop(0, 'rgba(0, 0, 0, 0)');
-    band.addColorStop(0.5, 'rgba(0, 0, 0, 0.5)');
-    band.addColorStop(1, 'rgba(0, 0, 0, 0)');
-    g.fillStyle = band;
-    g.fillRect(0, cy - sh * 0.7, w, sh * 1.4);
-    g.fillStyle = '#e4edf6';
+  const cy = h / 2;
+  // A light band across the strip, and a darker oval just behind the logo:
+  // the planet is in the middle of every frame, and only a deep shade keeps
+  // it from showing through the letters as a grey smudge.
+  const band = g.createLinearGradient(0, cy - sh * 0.7, 0, cy + sh * 0.7);
+  band.addColorStop(0, 'rgba(0, 0, 0, 0)');
+  band.addColorStop(0.5, 'rgba(0, 0, 0, 0.3)');
+  band.addColorStop(1, 'rgba(0, 0, 0, 0)');
+  g.fillStyle = band;
+  g.fillRect(0, cy - sh * 0.7, w, sh * 1.4);
+  g.save();
+  g.translate(w / 2, cy);
+  g.scale(sw * 0.62 / (sh * 0.62), 1);
+  const oval = g.createRadialGradient(0, 0, 0, 0, 0, sh * 0.62);
+  oval.addColorStop(0, 'rgba(5, 5, 8, 0.78)');
+  oval.addColorStop(0.55, 'rgba(5, 5, 8, 0.6)');
+  oval.addColorStop(1, 'rgba(5, 5, 8, 0)');
+  g.fillStyle = oval;
+  g.fillRect(-sh * 0.62, -sh * 0.62, sh * 1.24, sh * 1.24);
+  g.restore();
+  // The lockup, as wide as reads well in the strip; the line under it, if any.
+  const lineGap = 44, linePx = 34;
+  const lock = await logo('lockup', Math.round(sh * (line ? 0.48 : 0.56)));
+  const scale = Math.min(1, sw * 0.8 / lock.width);
+  const lw = lock.width * scale, lh = lock.height * scale;
+  const total = lh + (line ? lineGap + linePx * 0.75 : 0);
+  const top = cy - total / 2;
+  withHalo(g, 30, () => g.drawImage(lock.img, (w - lw) / 2, top, lw, lh));
+  if (line) {
+    g.fillStyle = INK;
+    g.globalAlpha = 0.8;
     g.shadowColor = 'rgba(0, 0, 0, 0.7)';
     g.shadowBlur = 30;
-    const centred = (text, px, spacing, y) => {
-      while (px > 12 && measure(g, text, px, spacing) > sw * 0.92) px -= 2;
-      spaced(g, text, (w - measure(g, text, px, spacing)) / 2, y, px, spacing);
-    };
-    if (name) centred(name.toUpperCase(), 132, 0.34, cy + (line ? 10 : 46));
-    g.globalAlpha = 0.8;
-    if (line) centred(line.toUpperCase(), 34, 0.22, cy + 86);
+    const text = line.toUpperCase();
+    let px = linePx;
+    while (px > 12 && measure(g, text, px, 0.22) > sw * 0.92) px -= 2;
+    spaced(g, text, (w - measure(g, text, px, 0.22)) / 2, top + lh + lineGap + px * 0.75, px, 0.22);
     g.globalAlpha = 1;
   }
   return jpegUnder(canvas, BANNER_MAX_BYTES);
