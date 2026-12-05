@@ -1,5 +1,5 @@
 import { arrival, libraryLink, canCopyLibrary } from './move.js'; // first: Orrery's old address sends visitors to its new one, with their library
-import { state, rootName, START_DELAY, ROOT_BASE_MIDI, LATEST_COMPOSER, pick } from './state.js';
+import { state, rootName, START_DELAY, LOOKAHEAD, ROOT_BASE_MIDI, LATEST_COMPOSER, pick } from './state.js';
 import { audio, ensureAudioRunning, audioStopped, setRoom, ROOMS, heardTime } from './audio/context.js';
 import { everyTick } from './audio/ticker.js';
 import {
@@ -955,29 +955,53 @@ function updateInfiniteDisplay() {
 const clock = sec => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, '0')}`;
 
 // Where the song being heard is: its section, how far in, and who's playing.
+// The clock counts what its length counts (see songSeconds): the lead-in, the
+// beats, and then the last chord's ring, so it reaches the length as the ring ends.
 function songPosition() {
   const s = song.current;
   if (!s) return null;
-  const b   = Math.min(s.end - 1e-6, Math.max(0, transport.beatAt(heardTime())));
+  const t = heardTime(), endAt = transport.timeAt(s.end);
+  const b   = Math.min(s.end - 1e-6, Math.max(0, transport.beatAt(t)));
   const sec = song.sectionAt(b);
   const label = sec.n > 1 ? `${sec.label} ${sec.n}` : sec.label;
-  return { sec, label, at: clock(b * 60 / s.tempo), of: clock(songSeconds(s)) };
+  const seconds = songSeconds(s);
+  const into = Math.min(seconds, LOOKAHEAD + (t < endAt ? b * 60 / s.tempo : s.end * 60 / s.tempo + t - endAt));
+  return { sec, label, into, seconds, at: clock(into), of: clock(seconds) };
+}
+
+// A song reaches the speakers the output's latency after it starts in the audio
+// context (see heardTime), so for that long after a switch what's heard is still
+// the last one -- ringing out, or fading. The display stays on it, counting on.
+let outgoing = null; // { lines, label, seconds, into, from, until }
+let songLines = null;
+
+// Called just before the next song starts, then given `until`: when that one is heard.
+function letSongGo() {
+  const p = songPosition();
+  outgoing = p && songLines && { lines: songLines, label: p.label.toUpperCase(), seconds: p.seconds, into: p.into, from: heardTime(), until: Infinity };
 }
 
 // Who plays in a section names the drums' level when it isn't the full kit:
 // PULSE, LIGHT…
 function updateSongDisplay() {
+  if (outgoing && heardTime() < outgoing.until) {
+    const { lines, label, seconds, into, from } = outgoing;
+    showNowPlaying(lines[0], lines[1], `${label} · ${clock(Math.min(seconds, into + heardTime() - from))} / ${clock(seconds)}`, lines[3]);
+    return;
+  }
+  outgoing = null;
   const p = songPosition();
   if (!p) return;
   const { sec } = p;
   const drums = () => partName('drums', drumsVoice.style) + (sec.drums && sec.drums !== 'full' ? ` (${sec.drums.toUpperCase()})` : '');
   const key = ROOT_NAMES[(song.base.rootMidi - ROOT_BASE_MIDI + sec.shift) % 12];
-  showNowPlaying(
+  songLines = [
     songEntry?.variation ? `${songPlan.genre} · VARIATION` : songPlan.genre,
     nameLine([`${key} ${SCALE_LABELS[state.scaleIdx]}`, `${Math.round(state.tempo)} BPM`, ROOMS[state.room].label]),
     `${p.label.toUpperCase()} · ${p.at} / ${p.of}`,
     nameLine([...(sec.bass ? [partName('bass', bassVoice.style)] : []), ...sec.voices.map(n => n === 'drums' ? drums() : partName(n))]),
-  );
+  ];
+  showNowPlaying(...songLines);
 }
 
 function showNext(shown) {
@@ -1171,7 +1195,11 @@ function switchSong(plan) {
     switching = false;
     if (!infiniteRunning) return;
     if (!paused) unmuteAudio(); // switched to ERAS meanwhile: they're already playing
-    if (infiniteKind === 'songs') startSong(plan());
+    if (infiniteKind === 'songs') {
+      letSongGo();
+      startSong(plan());
+      if (outgoing) outgoing.until = transport.timeAt(0);
+    }
   }, 170);
 }
 const nextSongNow = () => switchSong(planAfter);
@@ -1919,8 +1947,8 @@ manualStopBtn.addEventListener('click', () => { if (manualPlaying) stopManualPla
 function manualEveryTick() {
   manualTick();
   showManualStatus();
-  // A song stops when its last chord has rung out.
-  if (songOver() && audio.ctx.currentTime > transport.timeAt(song.current.end) + song.current.ring) {
+  // A song stops when its last chord has rung out, in the speakers.
+  if (songOver() && heardTime() > transport.timeAt(song.current.end) + song.current.ring) {
     stopManualPlayback();
     return;
   }
