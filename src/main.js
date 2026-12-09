@@ -173,6 +173,7 @@ const songMenuPlayers      = document.getElementById('song-menu-players');
 const songMenuClose        = document.getElementById('song-menu-close');
 const keepBtn              = document.getElementById('keep-btn');
 const likeBtn              = document.getElementById('like-btn');
+const songShareBtn         = document.getElementById('song-share-btn');
 const songRow              = document.getElementById('song-row');
 const manualLikeBtn        = document.getElementById('manual-like-btn');
 const manualKeepBtn        = document.getElementById('manual-keep-btn');
@@ -1319,6 +1320,16 @@ likeBtn.addEventListener('click', async () => {
   if (plan === songPlan && currentMode === 'infinite') goToSong(() => played(like));
 });
 
+// SHARE: a link to the song playing, as the library's LINK gives it. It opens in
+// Edit, as every link does.
+songShareBtn.addEventListener('click', () => {
+  if (!songEntry) return;
+  navigator.clipboard.writeText(linkTo(songEntry)).then(
+    () => { songShareBtn.textContent = 'COPIED!'; },
+    () => { songShareBtn.textContent = 'FAILED'; });
+  setTimeout(() => { songShareBtn.textContent = 'SHARE'; }, 1600);
+});
+
 // The same two in Edit mode, for the song the controls describe.
 function manualSong() {
   const plan = manualPlan();
@@ -2342,6 +2353,8 @@ function applyConfig(cfg) {
   state.rhythm       = cfg.rh ?? 'auto';
   showFeel();
   setInstruments(new Set(cfg.m || []));
+  // The genre it was written in, as its language names it; a link without one is CUSTOM.
+  setGenreHighlight(genreButtons.get(GENRES.find(g => g.name === state.language)) ?? null);
   if (cfg.song) {
     manualSongSeed = cfg.song.seed;
     manualWriting = cfg.song.writing ?? null;
