@@ -37,7 +37,7 @@ async function main() {
     format: 'esm',
     outdir: DIST,
     entryNames: 'bundle-[hash]',
-    external: ['three', 'three/addons/*'],
+    external: ['three', 'three/addons/*', '@supabase/supabase-js'],
     metafile: true,
     sourcemap: false,
     target: ['es2022'],

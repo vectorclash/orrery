@@ -1,0 +1,11 @@
+<!-- Orrery's sign-in email: a code to type, not a link to follow, so it works in
+     whichever browser Orrery is open in (a phone's mail app opens links in another).
+     Paste into the hosted project's Authentication > Email Templates, both
+     "Magic Link" and "Confirm signup" (a first sign-in gets the second), with the
+     subject: Your Orrery code -->
+<div style="font-family: 'Courier New', Courier, monospace; background: #05060a; color: #e8e6f0; padding: 32px; text-align: center;">
+  <p style="letter-spacing: 0.2em; font-size: 13px; margin: 0 0 24px;">ORRERY</p>
+  <p style="font-size: 14px; margin: 0 0 16px;">Your code to sign in:</p>
+  <p style="font-size: 32px; letter-spacing: 0.3em; margin: 0 0 24px;">{{ .Token }}</p>
+  <p style="font-size: 12px; color: #9a98a8; margin: 0;">It works for an hour. If you didn't ask for it, you can ignore this email.</p>
+</div>
