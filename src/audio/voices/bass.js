@@ -1,4 +1,4 @@
-import { audio, noise, voiceIn } from '../context.js';
+import { audio, noise, voiceIn, cycleTime } from '../context.js';
 import { state, beat, rand, pick, lerp, currentScale, midiToHz, random } from '../../state.js';
 import { createVoice } from '../transport.js';
 import { logNote } from '../notes.js';
@@ -699,7 +699,7 @@ function acidNote(t, midi, dur, accent, toMidi) {
   o.connect(lp); lp.connect(drive); drive.connect(env); env.connect(voiceIn(audio.pumped));
 }
 const lerpN = (a, b, x) => a + (b - a) * x;
-const transport_bars = t => t / (beat() * 4);
+const transport_bars = t => cycleTime(t) / (beat() * 4); // in a loop, from the top of its pass
 
 // Disco: a Moog-style bass -- a saw and a square through a resonant lowpass
 // that snaps open on every note, short and bouncy.

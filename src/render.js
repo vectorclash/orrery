@@ -3,7 +3,7 @@
 // context, harmony, transport, voices. Rendering an export there leaves the
 // live music untouched: it keeps playing while the file renders.
 import { TICK_MS, LOOKAHEAD } from './state.js';
-import { audio, initAudio, rideLevel, rideWidth, presetLevel } from './audio/context.js';
+import { audio, initAudio, rideLevel, rideWidth, presetLevel, holdRiders } from './audio/context.js';
 import { applyPlan, startSession, tick, songFor } from './audio/scheduler.js';
 import { readLog } from './audio/notes.js';
 import { harmony } from './audio/harmony.js';
@@ -33,12 +33,19 @@ window.renderExport = async (plan, durationSec, sampleRate, onProgress) =>
 // `left`, `right` and `mix`, the mix in front of the master chain (mono, as
 // the spectrum analyser hears it). Times are the render's; the take starts
 // `cut` seconds into it.
+//
+// A loop (plan.loop) is one pass of it, exactly its length, that plays into itself
+// without a seam (see warmPasses).
 export async function renderTake(plan, durationSec, sampleRate, onProgress, capture = null) {
   const from = plan.song?.from ?? 0;
   const sec = from ? songFor(plan).sections.findLast(s => s.start <= from + 1e-9) : null;
-  const cut = sec ? (from - sec.start) * 60 / plan.state.tempo : 0;
+  const cut = plan.loop ? LOOKAHEAD + warmPasses(plan.loop.length) * plan.loop.length
+    : sec ? (from - sec.start) * 60 / plan.state.tempo : 0;
   const heard = capture && { cut, stepRate: capture.stepRate, steps: [], events: [] };
-  const rendered = await render(plan, durationSec + cut, sampleRate, sec?.start ?? 0, onProgress, heard);
+  // One pass exactly (an export) plays into itself; longer (a video under a loop) ends
+  // as a song does, faded.
+  const seamless = !!plan.loop && Math.abs(durationSec - plan.loop.length) < 1e-9;
+  const rendered = await render(plan, durationSec + cut, sampleRate, sec?.start ?? 0, onProgress, heard, plan.loop ? cut : null, seamless);
   const channels = Math.min(2, rendered.numberOfChannels);
   if (heard) Object.assign(heard, { left: rendered.getChannelData(0), right: rendered.getChannelData(1), mix: rendered.getChannelData(2) });
   if (!cut && channels === rendered.numberOfChannels) return { buffer: rendered, heard };
@@ -73,15 +80,30 @@ window.songPlanFor = (plan, durationSec, hookAtSec = 0) => {
   return p;
 };
 
-async function render(plan, durationSec, sampleRate, fromBeat, onProgress, heard) {
+// How many passes of a loop `seconds` long play before the one an export keeps. The
+// first starts from nothing -- an empty room, the compressors at rest -- so the one
+// kept follows at least 10 s of the same loop ringing into it (a cathedral's tail, an
+// echo's repeats) and at least two passes, and starts exactly as every pass after it
+// does. A 10 s loop renders 30 s, a 5 s loop 20 s; from 20 s one pass is enough, so a
+// five-minute loop renders ten minutes, not fifteen.
+const warmPasses = seconds => seconds >= 20 ? 1 : Math.max(2, 1 + Math.ceil(10 / seconds));
+
+// `keepFrom`, for a loop: where the take begins, from which the leveller and the width
+// rider hold still (see holdRiders). `seamless`: no fade at the end, which runs on
+// into the start.
+async function render(plan, durationSec, sampleRate, fromBeat, onProgress, heard, keepFrom = null, seamless = false) {
   const stepped = typeof OfflineAudioContext.prototype.suspend === 'function';
   if (heard && !stepped) throw new Error('A video needs OfflineAudioContext.suspend');
   const ctx = new OfflineAudioContext(stepped ? (heard ? 3 : 2) : 5, Math.round(durationSec * sampleRate), sampleRate);
   initAudio(ctx);
   applyPlan(plan);
-  const opts = { skipBass: !plan.bassStyle, skipEvolve: true, levelMs: plan.song?.levelMs };
+  const opts = { skipBass: !plan.bassStyle, levelMs: plan.song?.levelMs, holdAt: keepFrom };
   const hear = heard && listener(heard, durationSec); // before the session starts: it logs that it has
-  startSession(LOOKAHEAD, fromBeat);
+  // A loop's beat 0 half a sample late. A loop's grid often falls on whole samples (a
+  // sixteenth at 144 BPM is 5000 at 48 kHz), and a hit timed for a whole sample, give
+  // or take the last bit of a float, starts on it or the one after: the kick a sample
+  // early in one pass and not the next. Half-way between samples, nothing rounds.
+  startSession(LOOKAHEAD + (keepFrom === null ? 0 : 0.5 / sampleRate), fromBeat);
   if (opts.levelMs) presetLevel(opts.levelMs);
   if (heard) {
     // The finished mix on channels 0–1, and the spectrum analyser's input on 2.
@@ -94,9 +116,10 @@ async function render(plan, durationSec, sampleRate, fromBeat, onProgress, heard
   }
 
   // Fade to silence over the last stretch so long tails (bell, harp, pad)
-  // die away instead of being chopped; no new notes start inside it.
-  const fadeOutSec = Math.min(0.4, durationSec / 8);
-  for (const p of [audio.masterGain.gain, audio.reverbGain.gain]) {
+  // die away instead of being chopped; no new notes start inside it. Not a loop
+  // pass's: its end runs on into its start.
+  const fadeOutSec = seamless ? 0 : Math.min(0.4, (durationSec - (keepFrom ?? 0)) / 8);
+  if (fadeOutSec) for (const p of [audio.masterGain.gain, audio.reverbGain.gain]) {
     p.setValueAtTime(p.value, durationSec - fadeOutSec);
     p.linearRampToValueAtTime(0, durationSec);
   }
@@ -106,6 +129,11 @@ async function render(plan, durationSec, sampleRate, fromBeat, onProgress, heard
   const step = TICK_MS / 1000, lastTick = durationSec - fadeOutSec;
   const times = [0];
   for (let t = step; ; t += step) { times.push(t); if (!(t + step < lastTick)) break; }
+  // A tick has to come before the render's end as the context counts it: whole samples
+  // in 128-sample blocks. With no fade (a loop's pass) the last one can be a hair short
+  // of the end in seconds and past it in samples, and the render throws.
+  const lastSafe = (ctx.length - 128) / sampleRate;
+  while (times.length > 1 && times.at(-1) > lastSafe) times.pop();
 
   const progress = t => onProgress(t / durationSec);
   return stepped ? renderStepped(ctx, times, opts, progress, hear) : renderAhead(ctx, times, opts, progress);
@@ -121,7 +149,7 @@ function listener(heard, durationSec) {
   return (t, next) => {
     since = readLog(since, e => events.push({ ...e, at: t }));
     for (let at; (at = cut + k / stepRate) < next && at < durationSec; k++) {
-      const beat = transport.beatAt(at);
+      const beat = transport.heardBeatAt(at);
       steps.push({ beat, chord: harmony.chordPcs(beat), rootMidi: state.rootMidi, era: state.era, scaleIdx: state.scaleIdx, tempo: state.tempo });
     }
   };
@@ -164,7 +192,7 @@ window.songLevels = async (plan, sampleRate) => {
   initAudio(ctx);
   applyPlan(plan);
   startSession(LOOKAHEAD, from);
-  const opts = { skipBass: !plan.bassStyle, skipEvolve: true };
+  const opts = { skipBass: !plan.bassStyle };
   let now = 0;
   Object.defineProperty(ctx, 'currentTime', { get: () => now, configurable: true });
   for (let k = 0, t = 0; t < durationSec; k++, t += TICK_MS / 1000) {
@@ -211,7 +239,7 @@ window.transcribeHook = plan => {
   startSession(LOOKAHEAD, sec.start);
   const spb = 60 / plan.state.tempo, log = [];
   let since = readLog(Infinity, () => {});
-  const opts = { skipBass: true, skipEvolve: true };
+  const opts = { skipBass: true };
   for (let t = 0; t < LOOKAHEAD + sec.beats * spb; t += TICK_MS / 1000) {
     now = t;
     tick(opts);
@@ -235,6 +263,7 @@ window.exportBeatZero = LOOKAHEAD;
 function renderStepped(ctx, times, opts, onProgress, heard) {
   const tickAt = i => ctx.suspend(times[i]).then(() => {
     tick(opts);
+    holdBy(opts.holdAt, times[i], times[i + 1]);
     heard?.(times[i], times[i + 1] ?? Infinity);
     onProgress(times[i]);
     if (i + 1 < times.length) tickAt(i + 1);
@@ -244,6 +273,12 @@ function renderStepped(ctx, times, opts, onProgress, heard) {
   heard?.(0, times[1] ?? Infinity);
   tickAt(1);
   return ctx.startRendering();
+}
+
+// After the last tick before `holdAt` (whose next is at `next`): the riders hold
+// from there (see holdRiders).
+function holdBy(holdAt, t, next) {
+  if (holdAt != null && t < holdAt && !(next < holdAt)) holdRiders(holdAt);
 }
 
 // Firefox has no OfflineAudioContext.suspend(), so nothing can run partway
@@ -297,7 +332,7 @@ async function renderAhead(ctx, times, opts, onProgress) {
   src.start(0);
 
   const readings = [[mix.getChannelData(2), audio.level.data], [mix.getChannelData(3), audio.width.m], [mix.getChannelData(4), audio.width.s]];
-  for (const t of times) {
+  times.forEach((t, k) => {
     const end = frameAt(t);
     for (const [meter, reading] of readings) {
       const n = reading.length;
@@ -305,6 +340,8 @@ async function renderAhead(ctx, times, opts, onProgress) {
     }
     rideLevel(end / sr);
     rideWidth(end / sr);
-  }
+    if (k + 1 < times.length) holdBy(opts.holdAt, end / sr, frameAt(times[k + 1]) / sr);
+    else holdBy(opts.holdAt, end / sr, Infinity);
+  });
   return out.startRendering();
 }

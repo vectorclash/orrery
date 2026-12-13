@@ -13,7 +13,7 @@
 //
 // rand(), pick() and random() (state.js) read the *current* stream, which
 // createVoice (transport.js) points at the voice's own while it plays or
-// resets. Outside a voice -- the UI, the visuals, Infinite mode's eras -- it
+// resets. Outside a voice -- the UI, the visuals -- it
 // is Math.random, as before.
 
 // mulberry32: small, fast, and good enough for music.

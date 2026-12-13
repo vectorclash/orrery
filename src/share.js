@@ -47,8 +47,8 @@ export const ALL_INST_KEYS = [
 //  room index(1), instBitmask bits 48–55 (1 byte), instBitmask bits 56–63 (1 byte),
 //  pump×100(1), sweep×100(1), instBitmask bits 64–71 (1 byte),
 //  tail length n(1), instBitmask bits 72 and up (n bytes),
-//  form(1): 1 = a song, seed(4, little-endian): the song's,
-//  length(2, little-endian): the song's, in seconds,
+//  form(1): 1 = a song, 2 = a loop, seed(4, little-endian): the song's or loop's,
+//  length(2, little-endian): the song's or loop's, in seconds,
 //  composer(1): its number in the low three bits, the RHYTHM switch's place in
 //  RHYTHMS in bits 4-5, and a given hook's meter (0 4/4, then ODD_METERS's order) in
 //  bits 6-7 and, for the fourth and up, bit 3; language(1): its place in LANGUAGE_NAMES
@@ -71,6 +71,9 @@ export const ALL_INST_KEYS = [
 // its form, seed and length sit at 21 + n; a loop's link stops before them,
 // and a page from before songs ignores them and plays the loop. A song's link
 // from before lengths stops after the seed, and its song draws its own.
+// A loop's link from before loops repeated (see audio/loop.js) stops before its form,
+// or writes it as zero: it has no seed, and opens as a loop with a new one. A page
+// from before then reads form 2 as no song, and plays the loop as loops played then.
 // The composer is the last field. Composer 1 doesn't write it, so its links are
 // byte for byte what they always were, and a link without one is composer 1's,
 // which is how every link made before composer 2 keeps its song. A loop from
@@ -86,22 +89,23 @@ const instByte = i => (i < 40 ? 6 + (i >> 3) : i < 48 ? 13 : i < 56 ? 15 : i < 6
 
 // `enabled` maps an ALL_INST_KEYS key to whether that instrument is on; the
 // rest comes from `feel` (the fields of a plan's state). `song`, { seed,
-// length } if given, makes it a song's link.
-export function encodeConfig(enabled, song = null, feel = state) {
+// length } if given, makes it a song's link; `loop`, the same, a loop's.
+export function encodeConfig(enabled, song = null, feel = state, loop = null) {
+  const form = song ?? loop;
   const tail = Math.ceil(Math.max(0, ALL_INST_KEYS.length - FIXED_INST_BITS) / 8);
   const written = (feel.composer ?? 1) >= 2;
   const rhythm = Math.max(0, RHYTHMS.indexOf(feel.rhythm));
   const reaches = written || rhythm > 0; // the link goes as far as the composer byte
   const given = written && song?.hook ? hookBytes(song.hook) : [];
   const rewrites = written && (song?.writing != null || given.length > 0);
-  const b = new Uint8Array(tail || song || reaches ? TAIL_LEN + 1 + tail + (rewrites ? 13 + given.length : reaches ? 9 : song ? 7 : 0) : TAIL_LEN);
-  if (tail || song || reaches) b[TAIL_LEN] = tail;
+  const b = new Uint8Array(tail || form || reaches ? TAIL_LEN + 1 + tail + (rewrites ? 13 + given.length : reaches ? 9 : form ? 7 : 0) : TAIL_LEN);
+  if (tail || form || reaches) b[TAIL_LEN] = tail;
   const at = TAIL_LEN + 1 + tail;
-  if (song) {
+  if (form) {
     const view = new DataView(b.buffer);
-    b[at] = 1;
-    view.setUint32(at + 1, song.seed >>> 0, true);
-    view.setUint16(at + 5, song.length, true);
+    b[at] = song ? 1 : 2;
+    view.setUint32(at + 1, form.seed >>> 0, true);
+    view.setUint16(at + 5, form.length, true);
   }
   if (reaches) {
     const hookMeter = ODD_METERS.indexOf(song?.hook?.meter) + 1;
@@ -179,6 +183,8 @@ export function decodeConfig(str) {
       ...(b.length >= at + 13 ? { writing: view.getUint32(at + 9, true) } : {}),
       ...(b.length > at + 13 ? { hook: readHook(b, at + 13, ODD_METERS[hookMeterOf(b[at + 7] ?? 0) - 1]) } : {}),
     } : undefined;
+    const loop = b[at] === 2 && b.length >= at + 7
+      ? { seed: view.getUint32(at + 1, true), length: view.getUint16(at + 5, true) } : undefined;
     return {
       r: ROOT_BASE_MIDI + (b[0] % 12), s: b[1], t: b[2],
       d: b[3] / 100, b: b[4] / 100, p: b[5] / 100,
@@ -189,6 +195,7 @@ export function decodeConfig(str) {
       pu: b[17] !== undefined ? b[17] / 100 : 0,
       sw: b[18] !== undefined ? b[18] / 100 : 0,
       song,
+      loop,
       cv: (b[at + 7] ?? 1) & 7,
       rh: RHYTHMS[(((b[at + 7] ?? 0) >> 4) & 3) | ((b[at + 8] ?? 0) >> 7) << 2] ?? 'auto',
       lg: LANGUAGE_NAMES[(b[at + 8] ?? 0) & 127] ?? 'ANY',
@@ -205,6 +212,7 @@ export function decodeConfig(str) {
 export function planFromConfig(cfg) {
   const styles = prefix => cfg.m.filter(k => k.startsWith(prefix)).map(k => k.slice(prefix.length));
   const bassSubs = styles('bass:'), drumSubs = styles('drums:');
+  const seed = cfg.song?.seed ?? cfg.loop?.seed;
   return {
     state: {
       tempo:        cfg.t,
@@ -224,23 +232,25 @@ export function planFromConfig(cfg) {
       language:     cfg.lg ?? 'ANY',
       rhythm:       cfg.rh ?? 'auto',
     },
-    // A song picks from several by its seed, as Edit mode does.
-    bassStyle: !bassSubs.length ? null : cfg.song ? bassSubs[cfg.song.seed % bassSubs.length] : pick(bassSubs),
-    drumStyle: !drumSubs.length ? null : cfg.song ? drumSubs[cfg.song.seed % drumSubs.length] : pick(drumSubs),
+    // A song or a loop picks from several by its seed, as Edit mode does.
+    bassStyle: !bassSubs.length ? null : seed !== undefined ? bassSubs[seed % bassSubs.length] : pick(bassSubs),
+    drumStyle: !drumSubs.length ? null : seed !== undefined ? drumSubs[seed % drumSubs.length] : pick(drumSubs),
     voices: [
       ...(drumSubs.length ? ['drums'] : []),
       ...cfg.m.filter(k => !k.includes(':')),
     ],
     ...(cfg.song ? { song: { ...cfg.song } } : {}),
+    ...(cfg.loop ? { loop: { ...cfg.loop } } : {}),
   };
 }
 
-// A song's plan as a link: the plan's own instruments and feel, at `length` seconds.
+// A song's or a loop's plan as a link: the plan's own instruments and feel; a song at
+// `length` seconds, a loop at its own.
 export function linkForPlan(plan, length) {
   const on = Object.fromEntries(plan.voices.filter(v => v !== 'drums').map(v => [v, true]));
   if (plan.bassStyle) on[`bass:${plan.bassStyle}`] = true;
   if (plan.drumStyle) on[`drums:${plan.drumStyle}`] = true;
-  return encodeConfig(on, { ...plan.song, length }, plan.state);
+  return plan.loop ? encodeConfig(on, null, plan.state, plan.loop) : encodeConfig(on, { ...plan.song, length }, plan.state);
 }
 
 // A whole share URL, a bare `#c=…` hash, or just the characters after `c=`.

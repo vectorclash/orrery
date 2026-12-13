@@ -2,6 +2,7 @@ import { audio, getVoiceBus } from '../context.js';
 import { state, beat, rand, pick, lerp, register, midiToHz, random } from '../../state.js';
 import { createVoice, transport } from '../transport.js';
 import { logNote } from '../notes.js';
+import { harmony } from '../harmony.js';
 import { osc, gain, filter, send, lfo, ahr } from '../synth.js';
 
 // Tonic pedal: root and perfect fifth, sustained under the progression.
@@ -9,10 +10,10 @@ import { osc, gain, filter, send, lfo, ahr } from '../synth.js';
 // the 7th.) Each note is a detuned pair, and a very slow filter sweep keeps
 // the drone evolving; successive drones cross-fade.
 let wave = 'sawtooth';
-let held = null; // gain stage of the sounding drone, so a key change can release it
+let held = null; // the sounding drone: its gain stage, so a key change can release it, and when it lets go
 
 function play(t, b) {
-  const len  = pick([8, 12, 16]);
+  const len  = Math.min(pick([8, 12, 16]), harmony.toCycleEnd(b)); // in a loop, to its pass's end
   const dur  = len * beat();
   const root = register(53, 28, 70);
   const bus  = getVoiceBus('drone').dry;
@@ -33,18 +34,20 @@ function play(t, b) {
   lp.connect(env); env.connect(release);
   release.connect(bus);
   send(release, audio.reverbSend, lerp(0.4, 0.9, state.spaciousness));
-  held = release;
+  held = { gain: release, until: t + dur };
   return len;
 }
 
 export const droneVoice = createVoice('drone', play, {
-  entry: 'bar', role: 'bed', release: 0.8, // let go of as it fades at an era change
+  entry: 'bar', role: 'bed', release: 0.8, // let go of as it fades at a change of loop
   onReset: atBeat => {
-    // Era change: fade the old-key drone out as the new one fades in.
-    if (held && atBeat !== null) {
-      const at = transport.timeAt(atBeat);
-      held.gain.setValueAtTime(1, at);
-      held.gain.setTargetAtTime(0, at, 0.8);
+    // Era change: fade the old-key drone out as the new one fades in. Not one that has
+    // already let go (a loop's, at the top of the next pass): its own release crosses
+    // into the next drone's swell.
+    const at = atBeat !== null && held ? transport.timeAt(atBeat) : null;
+    if (at !== null && at < held.until - 1e-3) {
+      held.gain.gain.setValueAtTime(1, at);
+      held.gain.gain.setTargetAtTime(0, at, 0.8);
     }
     held = null;
     wave = random() < 0.5 ? 'sawtooth' : 'square';

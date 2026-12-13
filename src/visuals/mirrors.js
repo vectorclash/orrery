@@ -18,7 +18,7 @@ import { moonPoints } from './chord.js';
 //
 // The mirrors are those of the regular solids: the tetrahedron's (24 copies),
 // the cube's (48) or the icosahedron's (120), a different one each time a new
-// song or era is heard. Each set is three mirror planes whose angles make the
+// song or loop is heard. Each set is three mirror planes whose angles make the
 // reflections close up: the chamber is where a point is on the inner side of
 // all three (each plane given by its normal, pointing into the chamber), and
 // the copies are every product of the three reflections.
@@ -206,7 +206,7 @@ export function updateMirrors({ dt, t = 0 }) {
   group.visible = mirrors.on;
   for (const { src } of twins) src.visible = !mirrors.on;
 
-  // A new song or era: other mirrors (kept up while it's off too).
+  // A new song or loop: other mirrors (kept up while it's off too).
   if (music.changes !== changes) {
     changes = music.changes;
     useSymmetry(symmetry < 0 ? 1 : (symmetry + 1 + Math.floor(Math.random() * 2)) % 3);

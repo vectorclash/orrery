@@ -24,6 +24,7 @@ import { renderTake } from '../render.js';
 import { songFor } from '../audio/scheduler.js';
 import { audio } from '../audio/context.js';
 import { harmony } from '../audio/harmony.js';
+import { transport } from '../audio/transport.js';
 import { clearLog, replayLog } from '../audio/notes.js';
 import { state } from '../state.js';
 import { renderer, scene, camera, setRenderSize, keepRenderSize } from '../visuals/scene.js';
@@ -65,8 +66,14 @@ Object.assign(canvas.style, { position: 'fixed', inset: '0', width: '100%', heig
 // Renders the take and plans the video. `loopSeconds`: how long a loop runs
 // (a song is as long as it is). Returns what the page needs: the audio, the
 // sections, the style the plan would choose by itself.
+// The engine's own chord and beat, which a loaded take stands in for (below): the
+// next take's render has to hear the engine, not the last take.
+const engine = { chordPcs: harmony.chordPcs, heardBeatAt: transport.heardBeatAt };
+
 async function load(songPlan, loopSeconds, onProgress) {
   const duration = songPlan.song ? songFor(songPlan).seconds : loopSeconds;
+  harmony.chordPcs = engine.chordPcs;
+  transport.heardBeatAt = engine.heardBeatAt;
   const { buffer, heard } = await renderTake(songPlan, duration, SAMPLE_RATE, onProgress, { stepRate: CAPTURE_RATE });
 
   const mono = new Float32Array(heard.left.length);
@@ -81,6 +88,13 @@ async function load(songPlan, loopSeconds, onProgress) {
   harmony.chordPcs = () => chord; // what the capture says (the engine is done with it)
 
   take = { cut: heard.cut, duration, steps: heard.steps, events: heard.events, plan: songPlan };
+  // And the beat: the clock is where the render left it, and a loop's passes each
+  // count from 0, so only the capture knows the beat at a moment long before.
+  transport.heardBeatAt = t => {
+    const k = Math.max(0, Math.min(take.steps.length - 1, Math.floor((t - take.cut) * CAPTURE_RATE + 1e-9)));
+    const s = take.steps[k];
+    return s.beat + (t - take.cut - k / CAPTURE_RATE) * s.tempo / 60;
+  };
   plan = null; // planned from this take by the next configure, whatever settings came before it
   clock = -1;
   warmUp();

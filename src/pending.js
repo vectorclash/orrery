@@ -8,8 +8,8 @@ import { transport } from './audio/transport.js';
 // The button answers at once instead: it lights up the moment it's pressed,
 // a bar along its bottom edge fills until the change reaches the speakers,
 // and then it fades back. A change that's heard at once still flashes.
-// NEXT does the same, unpressed, while an era that has run its time waits
-// for its chord change.
+// NEXT does the same, unpressed, while a loop in LOOPS goes round its last
+// time before the next one.
 //
 // One change waits at a time: a press on another button takes over, as its
 // change replaces this one's.
@@ -17,6 +17,8 @@ import { transport } from './audio/transport.js';
 let btn = null;
 let from = 0;    // heard time when the wait began
 let beat = 0;    // beat position at which the change is heard
+let count = 0;   // the clock's count that beat is in (see transport.count)
+let to = 0;      // audio time at which it's heard, as last worked out
 let frame = 0;
 
 // Shows `el`'s change as landing at beat position `at`, or straight away
@@ -24,11 +26,13 @@ let frame = 0;
 export function showPending(el, at = null) {
   if (at === null || !audio.started) { flash(el); return; }
   // Pressed again before the same change lands: the bar carries on filling.
-  if (el !== btn || Math.abs(at - beat) > 1e-6) {
+  if (el !== btn || Math.abs(at - beat) > 1e-6 || count !== transport.count) {
     clearPending();
     btn  = el;
     from = heardTime();
     beat = at;
+    count = transport.count;
+    to = transport.timeAt(at);
     btn.style.setProperty('--progress', 0);
     btn.classList.add('pending');
   }
@@ -47,8 +51,12 @@ export function clearPending() {
 
 function update() {
   frame = 0;
-  // Read each frame, so a tempo change on the way stretches the wait with it.
-  const to = transport.timeAt(beat), now = heardTime();
+  // Read each frame, so a tempo change on the way stretches the wait with it. Once a
+  // loop's next pass has begun its count from 0 the beat means another moment, so the
+  // time last worked out stands: the change lands by then, at the latest at that
+  // pass's start.
+  if (transport.count === count) to = transport.timeAt(beat);
+  const now = heardTime();
   if (now >= to) {
     const el = btn;
     clearPending();

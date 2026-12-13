@@ -178,7 +178,7 @@ export function updateChord({ hue, dt, t }) {
   // Strings: arcs along the ring between neighbouring tones, displaced by
   // the waveform under a sin(πs) envelope (both ends fixed).
   const wave = waveform.shown;
-  const beat = music.now > 0 ? transport.beatAt(music.now) : t * 1.5;
+  const beat = music.now > 0 ? transport.heardBeatAt(music.now) : t * 1.5;
   const head = beat - Math.floor(beat);
   for (let e = 0; e < STRINGS; e++) {
     const A = slots[e], B = slots[e + 1];

@@ -1,6 +1,6 @@
-import { audio, beginSession, setEchoTime, setRoom, clearSpace, updateLowCuts, updateLevel, noteClock, gateGap, easeLevel, presetLevel, setTape, tapeFor } from './context.js';
-import { state, SCALE_NAMES, TICK_MS, LOOKAHEAD, ROOT_BASE_MIDI, rand, pick, beat, random, clamp } from '../state.js';
-import { seedStreams, reseedStreams, restream, newSeed, stream } from '../random.js';
+import { audio, beginSession, setEchoTime, setRoom, clearSpace, updateLowCuts, updateLevel, noteClock, gateGap, easeLevel, presetLevel, setTape, tapeFor, beginCycle } from './context.js';
+import { state, SCALE_NAMES, TICK_MS, LOOKAHEAD, ROOT_BASE_MIDI, beat, clamp } from '../state.js';
+import { seedStreams, reseedStreams, restream, newSeed, stream, within } from '../random.js';
 import { harmony } from './harmony.js';
 import { logChange } from './notes.js';
 import { transport } from './transport.js';
@@ -8,8 +8,9 @@ import { ensemble } from './phrase.js';
 import { song, composeSong, arrange, shortestOf } from './song.js';
 import { barBeats, barOrigin } from './meter.js';
 import { lines } from './lines.js';
-import { languageOf, intervalsFor, LANGUAGE_NAMES } from './language.js';
+import { languageOf, intervalsFor } from './language.js';
 import { writeMotif, lineOver } from './hook.js';
+import { loopShape, sameShape, BAR } from './loop.js';
 import { fxVoice } from './voices/fx.js';
 
 import { bassVoice }     from './voices/bass.js';
@@ -67,36 +68,19 @@ export {
 };
 
 // ─── Orchestration ────────────────────────────────────────────────────────────
-// Infinite mode used to draw 3–5 voices at random, which could produce four
-// melodies fighting and no harmony underneath. An arrangement needs roles:
-// a harmonic bed, usually one lead line, something that moves, and
-// optionally some air on top and drums.
+// Each voice has a role in an arrangement: a harmonic bed, a lead line, something
+// that moves, some air on top. A song's sections bring them in by role (see song.js).
 const ROLES = {
   bed:    [padVoice, stringsVoice, choirVoice, organVoice, droneVoice, supersawVoice, junoVoice, solinaVoice, synthbrassVoice],
   lead:   [melodyVoice, fluteVoice, brassVoice, sitarVoice, vibraphoneVoice, monoleadVoice],
   motion: [arpeggioVoice, harpVoice, pluckVoice, kalimbaVoice, malletVoice, clavinetVoice, rhodesVoice],
   air:    [bellVoice, glassVoice, textureVoice],
 };
-// The dance voices are chosen in Manual mode (or by a genre), not drawn into
-// Infinite mode's eras by role, so Infinite sounds as it always has.
+// The dance voices have none: they come in with their genre's kit.
 const DANCE_VOICES = [stabVoice, voxVoice, sawpluckVoice, guitarVoice, pianoVoice, epianoVoice, cowbellVoice, chipVoice, chiparpVoice, rockgtrVoice, leadgtrVoice, fmleadVoice];
 const ALL_VOICES = [bassVoice, drumsVoice, ...Object.values(ROLES).flat(), ...DANCE_VOICES];
 
 export let activeVoices = [];
-
-function draw(list, n) {
-  return list.slice().sort(() => random() - 0.5).slice(0, n);
-}
-
-export function pickVoices() {
-  const v = draw(ROLES.bed, random() < 0.25 ? 2 : 1);
-  if (random() < 0.8)  v.push(...draw(ROLES.lead, 1));
-  if (random() < 0.85) v.push(...draw(ROLES.motion, random() < 0.25 ? 2 : 1));
-  if (random() < 0.45) v.push(...draw(ROLES.air, 1));
-  while (v.length < 3) v.push(...draw([...ROLES.motion, ...ROLES.air].filter(x => !v.includes(x)), 1));
-  if (random() < 0.35) v.push(drumsVoice);
-  setActiveVoices(v);
-}
 
 // A manual-mode arrangement as plain data, so the export renderer (its own
 // copy of the engine, in an iframe) can play exactly what the controls say.
@@ -104,10 +88,16 @@ export function pickVoices() {
 // With `song`, the plan is a song's: it's composed from the plan and the seed
 // (see song.js), and the voices are its instruments, which the conductor
 // brings in and out section by section.
+// With `loop` ({ seed, length }), a loop's: a whole number of bars that plays the
+// same every time round, at the tempo that fits them into its length (see loop.js).
 export function applyPlan(plan) {
   Object.assign(state, plan.state);
   if (plan.bassStyle) bassVoice.setStyle(plan.bassStyle);
   if (plan.drumStyle) drumsVoice.setStyle(plan.drumStyle);
+  loop.current = loop.next = loop.supply = null;
+  loop.bass = !!plan.bassStyle;
+  heardPasses.length = 0;
+  endCycle();
   if (plan.song) {
     song.current = composeSong(plan, roleOf);
     song.current.buildTrimDb = plan.song.buildTrimDb ?? 0;
@@ -115,8 +105,21 @@ export function applyPlan(plan) {
     setActiveVoices([]);
   } else {
     song.current = null;
+    if (plan.loop) {
+      loop.current = loopShape(plan);
+      state.tempo = loop.current.tempo;
+    }
     setActiveVoices(voicesNamed(plan.voices));
   }
+}
+
+// The instruments and styles a plan names, for what's playing now, whatever it is:
+// Edit's instruments changed while a loop plays.
+export function setPlanVoices(plan) {
+  loop.bass = !!plan.bassStyle;
+  if (plan.bassStyle) bassVoice.setStyle(plan.bassStyle);
+  if (plan.drumStyle) drumsVoice.setStyle(plan.drumStyle);
+  setActiveVoices(voicesNamed(plan.voices));
 }
 
 const voicesNamed = names => names.map(n => ALL_VOICES.find(v => v.name === n)).filter(Boolean);
@@ -133,7 +136,7 @@ export function setActiveVoices(voices) {
   lines.follow(voices.map(v => v.name));
 }
 
-// A loop or an era has no song to write its hook: it writes one for its own chords,
+// A loop has no song to write its hook: it writes one for its own chords,
 // and whoever can carry it has it, from beat `at`.
 function writeFreeLine(at) {
   if (state.composer < 2 || song.current) return;
@@ -155,11 +158,12 @@ export function startSession(t, from = 0) {
 }
 
 function restart(t, from) {
-  seedStreams(song.current ? song.current.seed : newSeed());
+  seedStreams(song.current ? song.current.seed : loop.current ? loop.current.seed : newSeed());
   beginSession();
   transport.start(t, from);
   setEchoTime(beat() * 0.75, t);
-  harmony.reroll(0);
+  if (loop.current) harmony.setForm(loop.current.prog, loop.current.colours, 0);
+  else harmony.reroll(0);
   ensemble.reset();
   ensemble.hold = state.composer >= 2; // composer 2's motifs hold for a section
   lines.clear();
@@ -169,10 +173,6 @@ function restart(t, from) {
   pumpVoice.reset();
   sweepVoice.reset();
   fxVoice.reset();
-  lastTickTime = 0;
-  eraTimer = 0;
-  eraAt = null;
-  eraBegan = 0;
   songBeat = from;
   songBass = false;
   heard = null;
@@ -181,33 +181,10 @@ function restart(t, from) {
   g.cancelScheduledValues(0);
   g.setValueAtTime(1, t);
   trimmed = null;
+  if (loop.current) { loop.passes = 0; enterPass(); }
 }
 
-// ─── Space ────────────────────────────────────────────────────────────────────
-// Infinite mode's space follows how spacious the era is, one size smaller
-// when it's fast: a cathedral tail under 120 bpm sixteenths is mush.
-const ROOM_ORDER = ['studio', 'room', 'hall', 'cathedral'];
-export function roomFor(spaciousness, tempo) {
-  let i = spaciousness < 0.35 ? 0 : spaciousness < 0.6 ? 1 : spaciousness < 0.8 ? 2 : 3;
-  if (tempo > 115) i = Math.max(0, i - 1);
-  return ROOM_ORDER[i];
-}
-
-// ─── Era / evolution ──────────────────────────────────────────────────────────
-export let eraTimer = 0;
-export const ERA_DURATION = 38;
-
-// Beat position of a requested era change (infinite mode's NEXT), or null.
-// Lands on the next bar line rather than waiting for the era to run out:
-// a bar line keeps the drums and the new chord progression on the grid.
-// It's computed from now + LOOKAHEAD, which is past anything already
-// scheduled, so no note gets scheduled in the old key after it.
-export let eraAt = null;
-export function requestEra() {
-  if (!audio.started || eraAt !== null) return;
-  eraAt = transport.nextBeat(audio.ctx.currentTime + LOOKAHEAD, 4);
-}
-
+// ─── Changes ──────────────────────────────────────────────────────────────────
 // Beat position at which a change of arrangement made now is heard in full,
 // given the voices sounding before it. A voice that joins waits for its next
 // `entry` grid line (a bar for drums and most leads, a beat for the rest);
@@ -217,65 +194,14 @@ export function changeLandsAt(before, after) {
   const now = audio.ctx.currentTime;
   let at = transport.beatAt(now + LOOKAHEAD);
   for (const v of after) if (!before.includes(v)) at = Math.max(at, (v.entry === 'bar' ? transport.nextBeat(now, barBeats(), barOrigin()) : transport.nextBeat(now, v.entry)));
+  // Another loop waiting for its bar line (see setLoop) is heard from there.
+  if (pending()) at = Math.max(at, loop.nextAt);
   return at;
-}
-
-// Beat position of the coming era change, once one is due: a requested one
-// at its bar line, or one whose time is up at the next chord change. Null
-// while the era is still running.
-export function eraDue() {
-  if (eraAt !== null) return eraAt;
-  return eraTimer >= ERA_DURATION ? harmony.nextChange : null;
-}
-
-// Beat position at which the current era began.
-export let eraBegan = 0;
-
-// Starts the new era exactly at beat `at` (a chord change).
-function advanceEra(at) {
-  for (const v of sounding(false).keys()) v.release(transport.timeAt(at));
-  state.era++;
-  eraBegan = at;
-  // Move by a closely related interval (or stay), keeping the tonic within
-  // one octave — register comes from octaveShift, not from the root drifting.
-  const shifts = [-7, -5, -2, 0, 0, 2, 5, 7];
-  state.rootMidi     = ROOT_BASE_MIDI + ((state.rootMidi - ROOT_BASE_MIDI + pick(shifts)) % 12 + 12) % 12;
-  state.scaleIdx     = Math.floor(random() * SCALE_NAMES.length);
-  const tempoShift   = random() < 0.3 ? rand(-35, 35) : rand(-15, 15);
-  state.tempo        = Math.max(52, Math.min(130, state.tempo + tempoShift));
-  state.brightness   = rand(0.1, 0.9);
-  state.spaciousness = rand(0.2, 0.85);
-  state.density      = rand(0.2, 0.9);
-  state.octaveShift  = pick([-1, 0, 0, 1]);
-  state.chordBeats   = pick([4, 4, 8]);
-  state.room         = roomFor(state.spaciousness, state.tempo);
-  // Each era speaks a language of its own (composer 2), any genre's: its chords and
-  // its hook, whatever instruments it draws.
-  if (state.composer >= 2) state.language = pick(LANGUAGE_NAMES);
-  transport.retime(at);
-  setEchoTime(beat() * 0.75, transport.timeAt(at));
-  setRoom(state.room, transport.timeAt(at));
-  harmony.reroll(at);
-  logChange(transport.timeAt(at));
-
-  // A new era is a new section: everyone re-enters on its first downbeat.
-  pickVoices();
-  bassVoice.reroll();
-  drumsVoice.reroll();
-  if (state.composer >= 2) { ensemble.reset(); writeFreeLine(at); }
-  for (const v of ALL_VOICES) v.reset(at);
-  if (state.composer >= 2) bassVoice.newSection();
-}
-
-function drift() {
-  state.brightness   = Math.max(0.05, Math.min(0.95, state.brightness   + (random() - 0.5) * 0.002));
-  state.density      = Math.max(0.10, Math.min(1.00, state.density      + (random() - 0.5) * 0.001));
-  state.spaciousness = Math.max(0.10, Math.min(0.90, state.spaciousness + (random() - 0.5) * 0.001));
 }
 
 // ─── Song ─────────────────────────────────────────────────────────────────────
 // The conductor: plays the loaded song (song.current) beat by beat. Like an
-// era change, every voice is run up to the beat first, then the beat is
+// loop's end, every voice is run up to the beat first, then the beat is
 // applied, so nothing is scheduled with the last section's chords or players.
 // At a section's first beat: its chords and instruments, every voice
 // restarting there, and every random stream reseeded from the kind of section
@@ -407,25 +333,12 @@ export const songOver = () => !!song.current && songBeat > song.current.end;
 // The session again where it was paused, on a new audio context: the old one's
 // clock died while paused (the output device changed) and took everything
 // scheduled with it. A song starts again from the top of the section it had
-// reached, which plays as it did (each section is seeded on its own); eras and
-// loops carry on as they were set.
+// reached, which plays as it did (each section is seeded on its own); a loop
+// from its top.
 export function resumeSession(t) {
   const s = song.current;
   const sec = s && song.sectionAt(Math.min(songBeat, s.end) - 1);
   restart(t, sec ? sec.start : 0); // the same music, so no change to log
-}
-
-// Back to eras or a loop: no song.
-export function unloadSong() {
-  song.current = null;
-  lines.clear();
-  if (audio.level) audio.level.holdsAt = null;
-  if (audio.sectionGain && trimmed !== null) {
-    const g = audio.sectionGain.gain, t = audio.ctx.currentTime;
-    g.cancelScheduledValues(t);
-    g.setTargetAtTime(1, t, 0.05);
-    trimmed = null;
-  }
 }
 
 // The song's own feel and key, which the sections vary from: Edit mode's
@@ -451,6 +364,153 @@ export function rearrangeSong(plan) {
   songBass = sec.bass;
 }
 
+// ─── Loop ─────────────────────────────────────────────────────────────────────
+// A loop's passes (see loop.js). Each runs from beat 0 to the loop's length. At
+// its end every voice is run up to it, as at a song's section; then the clock counts
+// from beat 0 again (transport.restartAt), and the pass starts as the first did:
+// the random streams from the loop's seed, the chords from the top, the hook
+// written again (the same, from the same stream), and every voice restarting on
+// beat 0. Whatever counts bars -- a drum fill every fourth, the sweep's sixteen,
+// a bass figure's second bar -- counts the same bars each time round, so a pass
+// plays what the last did. Only what's still ringing from the last pass is new to
+// the first, which is why an export plays a few passes and keeps the last (see
+// render.js). The room isn't touched: the tails ring on into the next pass.
+//
+// A change to the loop itself (another seed, length or chords, a tempo that fits
+// another number of bars) waits for the next bar line, and the loop starts again
+// from its top there with it (see setLoop).
+//
+// LOOPS, one loop after another, hands over to the next whole: its genre, key, feel
+// and instruments as well as its shape, all at its first beat. What
+// comes next is asked for then, not before (see queueLoop), so the history moves on
+// when the music does.
+export const loop = {
+  current: null, // its shape (see loopShape), or null: not a loop
+  next: null,    // a shape to start at `nextAt` (a beat), or null
+  nextAt: 0,
+  supply: null,  // or, for LOOPS: what gives the next loop's plan at `nextAt`
+  passes: 0,     // passes begun since it started
+  bass: true,    // whether it has a bass: LOOPS' plans say, at their own first beat
+};
+
+const pending = () => loop.next !== null || loop.supply !== null;
+
+function conductLoop(now, skipBass) {
+  for (;;) {
+    const end = pending() ? loop.nextAt : loop.current.beats;
+    if (!(transport.timeAt(end) < now + LOOKAHEAD)) break;
+    runVoices(now, transport.timeAt(end), skipBass || !loop.bass);
+    const t = transport.timeAt(end);
+    if (pending()) {
+      for (const v of sounding(skipBass || !loop.bass).keys()) v.release(t);
+      if (loop.supply) {
+        const supply = loop.supply;
+        loop.supply = null;
+        takeOver(supply(t), t);
+      } else {
+        loop.current = loop.next;
+        loop.next = null;
+      }
+      loop.passes = 0;
+      seedStreams(loop.current.seed);
+      state.tempo = loop.current.tempo;
+    }
+    transport.restartAt(t);
+    setEchoTime(beat() * 0.75, t);
+    enterPass();
+  }
+  runVoices(now, now + LOOKAHEAD, skipBass || !loop.bass);
+}
+
+// Another of LOOPS' loops, whole, from audio time `t`: its plan's feel, kit and
+// shape. The room it asks for takes over there as the last one's tail rings out
+// (see setRoom), and the visuals hear the key change then (see logChange).
+function takeOver(plan, t) {
+  const era = state.era;
+  Object.assign(state, plan.state);
+  state.era = era + 1; // the visuals' palette moves on (see animate.js)
+  setPlanVoices(plan);
+  loop.current = loopShape(plan);
+  setRoom(state.room, t);
+  setTape(tapeFor(state.language), t);
+  logChange(t);
+}
+
+// LOOPS' next loop: at beat `at` (the end of the pass, or NEXT's bar line, see
+// nextBar), whatever `supply(t)` gives then, `t` being the audio time it starts at.
+// Asked again before it's played, the sooner of the two beats and the later supply.
+export function queueLoop(at, supply) {
+  if (!loop.current || !audio.started) return;
+  loop.nextAt = loop.supply ? Math.min(loop.nextAt, at) : at;
+  loop.supply = supply;
+  loop.next = null;
+}
+
+// The next bar line that nothing has been scheduled past, as a beat of this pass: at
+// the latest, the pass's end. (The pass can have come within the lookahead of its end
+// since the last tick, and a beat past it would never come: it starts again at 0.)
+export function nextBar() {
+  const at = transport.nextBeat(audio.ctx.currentTime + LOOKAHEAD, BAR);
+  return loop.current ? Math.min(at, loop.current.beats) : at;
+}
+
+// Nothing queued: the loop playing goes round for good (Edit, taking it over).
+export function holdLoop() {
+  loop.supply = null;
+  loop.next = null;
+}
+
+// The beat a queued loop starts on, or null.
+export const loopDue = () => (pending() ? loop.nextAt : null);
+
+// The top of a pass, at beat 0. Everything drawn here outside a voice draws from
+// the loop's own stream, so nothing comes from Math.random.
+function enterPass() {
+  const l = loop.current;
+  loop.passes++;
+  beginCycle(transport.timeAt(0), l.seconds);
+  heardPasses.push({ from: transport.timeAt(0), seconds: l.seconds, pass: loop.passes });
+  if (heardPasses.length > 8) heardPasses.shift();
+  within(stream('loop'), () => {
+    reseedStreams('loop');
+    harmony.setForm(l.prog, l.colours, 0);
+    harmony.setCycle(l.beats);
+    ensemble.reset();
+    ensemble.hold = state.composer >= 2;
+    lines.clear();
+    writeFreeLine(0);
+    for (const v of ALL_VOICES) v.reset(0);
+    bassVoice.newSection(); // every composer: composer 1's bass mutates its pattern bar by bar
+    pumpVoice.reset(0);
+    sweepVoice.reset(0);
+  });
+}
+
+// No loop: free modulation reads audio time again (see cycleTime).
+const endCycle = () => beginCycle(audio.ctx?.currentTime ?? 0, null);
+
+// Another shape for the loop playing (Edit's controls, NEW LOOP): from the next bar
+// line, from its top. The same shape changes nothing.
+export function setLoop(plan) {
+  if (!loop.current || !audio.started) return;
+  const shape = loopShape(plan);
+  if (sameShape(shape, loop.next ?? loop.current)) return;
+  loop.supply = null;
+  loop.next = shape;
+  loop.nextAt = nextBar();
+}
+
+// How far into its pass the loop being heard at audio time `t` is, in seconds, and how
+// long that pass is. What's heard is behind what's scheduled (two seconds over
+// AirPlay), so it can be a pass of the loop before a change, another length.
+const heardPasses = []; // { from: audio time, seconds }, the last few passes begun, newest last
+export function loopPosition(t) {
+  if (!loop.current) return null;
+  const p = heardPasses.findLast(x => x.from <= t + 1e-9) ?? heardPasses[0];
+  if (!p) return { into: 0, seconds: loop.current.seconds, pass: 1 };
+  return { into: Math.min(p.seconds, Math.max(0, t - p.from)), seconds: p.seconds, pass: p.pass };
+}
+
 // ─── Letting go ───────────────────────────────────────────────────────────────
 // A change made between ticks -- Edit's controls, live -- can leave notes ringing
 // that no longer belong: a pad's sixteen-beat chord in the old key, a shimmer
@@ -461,8 +521,9 @@ export function rearrangeSong(plan) {
 // starts again empty as well, so the old one's tail doesn't hang on under it
 // (see clearSpace). The release falls where the last tick's scheduling stopped,
 // so nothing scheduled since the change is touched. The scheduler's own changes
-// (an era, a song's section) happen inside a tick, so this doesn't see them: an
-// era lets go itself (see advanceEra), and a song's sections end on their chords.
+// (another of LOOPS' loops, a song's section) happen inside a tick, so this doesn't
+// see them: a loop lets go itself (see conductLoop), and a song's sections end on
+// their chords.
 let heard = null; // { key, grid, voices: Map(voice → style), to } as the last tick left them
 const keyOf  = () => [state.rootMidi, state.scaleIdx, state.language, state.composer].join();
 const gridOf = () => [state.octaveShift, state.chordBeats].join();
@@ -482,8 +543,6 @@ function letGoOfChanges(now, skipBass) {
 }
 
 // ─── Tick ─────────────────────────────────────────────────────────────────────
-let lastTickTime = 0;
-
 function runVoices(now, horizon, skipBass) {
   pumpVoice.tick(now, horizon);
   sweepVoice.tick(now, horizon);
@@ -492,41 +551,23 @@ function runVoices(now, horizon, skipBass) {
   for (const v of activeVoices) v.tick(now, horizon);
 }
 
-export function tick({ skipBass = false, skipEvolve = false } = {}) {
+export function tick({ skipBass = false } = {}) {
   if (!audio.started) return;
+  if (loop.current && !song.current && !loop.bass) skipBass = true; // a loop with none
   const now = audio.ctx.currentTime;
-  const dt  = now - (lastTickTime || now);
   updateLowCuts(!skipBass && (!song.current || songBass));
   updateLevel();
   noteClock();
   setTape(tapeFor(state.language), now);
-  lastTickTime = now;
 
   letGoOfChanges(now, skipBass);
   if (transport.tick(now)) setEchoTime(beat() * 0.75, now);
   harmony.tick(now);
 
   if (song.current) conduct(now, skipBass);
-  else evolve(now, dt, skipBass, skipEvolve);
+  else if (loop.current) conductLoop(now, skipBass);
+  else runVoices(now, now + LOOKAHEAD, skipBass); // neither: an old loop link's plan, as it was
   heard = { key: keyOf(), grid: gridOf(), voices: sounding(skipBass), to: now + LOOKAHEAD };
-}
-
-function evolve(now, dt, skipBass, skipEvolve) {
-  if (!skipEvolve) {
-    eraTimer += dt;
-    drift();
-    // A new era waits for the next chord change. Everything before the change
-    // is scheduled in the old key, then the key/scale/tempo switch, then the
-    // rest of the window is scheduled in the new one.
-    const at = eraAt ?? harmony.nextChange;
-    if ((eraAt !== null || eraTimer >= ERA_DURATION) && transport.timeAt(at) < now + LOOKAHEAD) {
-      runVoices(now, transport.timeAt(at), skipBass);
-      eraTimer = 0;
-      eraAt = null;
-      advanceEra(at);
-    }
-  }
-  runVoices(now, now + LOOKAHEAD, skipBass);
 }
 
 export { TICK_MS };

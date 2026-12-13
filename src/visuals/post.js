@@ -25,7 +25,7 @@ import { music, pcAngle } from './music.js';
 // The kaleidoscope (its button, or K) folds the finished frame (glow and all)
 // into mirrored wedges around the screen's centre, where the orrery's centre
 // sits: six to begin with, then three to six, a different number each time a
-// new song or era is heard, the one pattern dissolving into the next. The pattern turns slowly one way while the slice of
+// new song or loop is heard, the one pattern dissolving into the next. The pattern turns slowly one way while the slice of
 // the frame it mirrors sweeps the other, so different stars and clouds pass
 // through it. Beyond the frame's edges the picture mirrors back on itself, so
 // there are no seams.

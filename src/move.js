@@ -4,7 +4,7 @@
 // anything else on the page (main.js imports it first), sends a visitor on.
 //
 // What the site keeps in the browser -- the library's kept and recent songs,
-// the KALEIDOSCOPE and ERAS/SONGS choices -- belongs to the address it was
+// the KALEIDOSCOPE and LOOPS/SONGS choices -- belongs to the address it was
 // saved at, and the new one starts with none of it; no server redirect can
 // carry it. So the old address brings it along in the link (`move=`, beside
 // any `c=` share link), and the new one merges it in -- every song on either
@@ -41,9 +41,10 @@ function stored() {
 // Squeezed and unsqueezed, as a link carries a library (deflate, without its header).
 const through = async (bytes, stream) => new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(stream)).arrayBuffer());
 export const canCopyLibrary = typeof CompressionStream === 'function';
-const LIBRARY_KEYS = ['orrery.kept', 'orrery.recent'];
+const LIBRARY_KEYS = ['orrery.kept', 'orrery.recent', 'orrery.recentLoops'];
+const HISTORIES = ['orrery.recent', 'orrery.recentLoops'];
 
-// A link that brings this browser's library -- its kept and recent songs, not
+// A link that brings this browser's library -- what's kept and what was heard, not
 // its settings, which are this device's own -- into any other.
 export async function libraryLink() {
   const items = {};
@@ -53,14 +54,14 @@ export async function libraryLink() {
   return `${location.origin}${location.pathname}#library=${toBase64Url(packed)}`;
 }
 
-// What a library link brought, once merged: { kept, recent }, the songs new
-// here; null if the page wasn't opened with one.
+// What a library link brought, once merged: { kept, recent }, how many songs and
+// loops are new here, kept and heard; null if the page wasn't opened with one.
 export let arrival = null;
 
 const list = s => { try { const l = JSON.parse(s); return Array.isArray(l) ? l : []; } catch { return []; } };
 
 // What arrived, into what's here. Settings only where there's none here;
-// kept songs together, newest first; the recent ones in the order they were
+// kept songs and loops together, newest first; the heard ones in the order they were
 // heard, the old address's first.
 function merge(items) {
   for (const [k, v] of Object.entries(items)) {
@@ -70,7 +71,7 @@ function merge(items) {
       const all = [...list(here), ...list(v)].filter((e, i, a) => typeof e?.link === 'string' && a.findIndex(x => x.link === e.link) === i);
       all.sort((a, b) => (b.at ?? 0) - (a.at ?? 0));
       localStorage.setItem(k, JSON.stringify(all));
-    } else if (k === 'orrery.recent') {
+    } else if (HISTORIES.includes(k)) {
       const ours = list(here), links = new Set(ours.map(e => e.link));
       const all = [...list(v).filter(e => typeof e?.link === 'string' && !links.has(e.link)), ...ours];
       localStorage.setItem(k, JSON.stringify(all.slice(-RECENT_MOST)));
@@ -92,11 +93,10 @@ if (OLD_HOSTS.has(location.hostname)) {
   try {
     const items = JSON.parse(new TextDecoder().decode(await through(fromBase64Url(params.get('library')), new DecompressionStream('deflate-raw'))));
     const links = k => new Set(list(localStorage.getItem(k)).map(e => e.link));
-    const before = { kept: links('orrery.kept'), recent: links('orrery.recent') };
+    const before = Object.fromEntries(LIBRARY_KEYS.map(k => [k, links(k)]));
     merge(Object.fromEntries(Object.entries(items).filter(([k]) => LIBRARY_KEYS.includes(k))));
-    const added = k => [...links(k)].filter(l => !before[k.slice(7)].has(l)).length;
-    arrival = { kept: added('orrery.kept'), recent: added('orrery.recent') };
-    localStorage.setItem('orrery.infinite', 'songs'); // where the library is
+    const added = k => [...links(k)].filter(l => !before[k].has(l)).length;
+    arrival = { kept: added('orrery.kept'), recent: added('orrery.recent') + added('orrery.recentLoops') };
   } catch (err) { console.error('Orrery: the library in this link could not be read', err); }
   params.delete('library');
   const hash = params.toString();

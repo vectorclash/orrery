@@ -1,4 +1,4 @@
-import { audio } from './context.js';
+import { audio, cycleTime } from './context.js';
 
 // ─── The sound chip ───────────────────────────────────────────────────────────
 // What chiptune is made of: the sound chips of the eighties' game consoles and home
@@ -105,7 +105,7 @@ export function chipNoise(t, dur, rate, short = false) {
   const src = audio.ctx.createBufferSource();
   src.buffer = lfsrBuffer(rate, short);
   src.loop = true;
-  src.start(t, ((t * 7.31) % 1 + 1) % 1);
+  src.start(t, ((cycleTime(t) * 7.31) % 1 + 1) % 1);
   src.stop(t + dur);
   return src;
 }

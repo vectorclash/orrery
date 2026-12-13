@@ -1,6 +1,6 @@
 // ─── Meter ────────────────────────────────────────────────────────────────────
 // How many beats a bar has, and how they fall. A song has one meter all through (see
-// meterFor in song.js); eras and loops are always 4/4. The clock still counts quarter
+// meterFor in song.js); loops are always 4/4. The clock still counts quarter
 // notes (see transport.js): a bar of 3/4 or 6/8 is three of them, twelve sixteenths;
 // 5/4 is five, twenty; 7/8 is three and a half, fourteen.
 //   beats   -- quarter-note beats to the bar

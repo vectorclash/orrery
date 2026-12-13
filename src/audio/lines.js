@@ -71,7 +71,7 @@ let from = 0;            // the beat the lines start from
 let length = Infinity;   // how long they play for, in beats
 let shift = 0;           // semitones the key is lifted from the song's own
 let restFrom = Infinity; // the beat they stop for what's left of the section
-let free = null;         // a loop's or an era's line, with no conductor to hand it out
+let free = null;         // a loop's line, with no conductor to hand it out
 let trimmed = null;      // the voice brought up, whose bus has to go back
 let held = new Map();    // chord voice → the chord it's holding: { notes, from, to }
 
@@ -111,7 +111,7 @@ export const lines = {
     trim(playing.keys().next().value ?? null, at); // the first is the hook's; the other's under it
   },
 
-  // A loop's or an era's line, for the best carrier among `names`, from beat `at`.
+  // A loop's line, for the best carrier among `names`, from beat `at`.
   setFree(line, at, names, language) {
     free = { line, language };
     from = at;
@@ -121,7 +121,7 @@ export const lines = {
     this.follow(names);
   },
 
-  // The instruments of a loop or an era changed: the line moves to whoever can carry it.
+  // The instruments of a loop changed: the line moves to whoever can carry it.
   follow(names) {
     if (!free) return;
     playing = new Map();

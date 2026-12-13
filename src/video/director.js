@@ -187,7 +187,7 @@ export function planVideo(take, options) {
     const bar = 4 * spb, phrase = 8 * bar;
     for (let t = 0, i = 0; t < take.duration; t += phrase, i++) {
       const role = i === 0 ? 'intro' : t + phrase >= take.duration ? 'outro' : i % 2 ? 'mid' : 'peak';
-      sections.push({ kind: role, start: transport.beatAt(t + take.cut), beats: 32, t0: t, t1: Math.min(take.duration, t + phrase), role, impact: false, gap: 0, shift: 0 });
+      sections.push({ kind: role, start: transport.heardBeatAt(t + take.cut), beats: 32, t0: t, t1: Math.min(take.duration, t + phrase), role, impact: false, gap: 0, shift: 0 });
     }
   }
   sections = sections.filter(x => x.t1 > 0 && x.t0 < take.duration);
@@ -263,7 +263,7 @@ export function direct(plan, t, dt, intensity, amounts, added = {}) {
   const i = shotAt(plan, t), shot = shots[i];
   if (!shot) return;
   const sec = shot.sec, role = sec.role;
-  const beat = transport.beatAt(t + take.cut);
+  const beat = transport.heardBeatAt(t + take.cut);
 
   // ── Camera ──
   let pose = poseOf(shot, t);

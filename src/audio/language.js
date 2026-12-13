@@ -688,7 +688,7 @@ export function holdsFor(name, lang) {
   return lang.outside ? HOLDS[name].filter(t => allowed(t, name, lang)) : HOLDS[name];
 }
 
-// A loop or an era's chords: no song to say otherwise, so its main loop, stated
+// A loop's chords: no song to say otherwise, so its main loop, stated
 // twice with a contrasting one after, as composer 1's forms are. Short forms and
 // fixed ones repeat as they are.
 export function freeForm(r, name, scaleName, lock, composer) {

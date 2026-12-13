@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Orrery — Generative Music</title>
-  <meta name="description" content="Generative music in your browser. Orrery composes as it plays, endless evolving eras or whole songs, and its planet moves to the harmony it writes.">
+  <meta name="description" content="Generative music in your browser. Orrery composes as it plays, loops that go round seamlessly or whole songs, and its planet moves to the harmony it writes.">
   <!-- The logo's icons and the link preview: drawn by scripts/logo.js (npm run logo). -->
   <link rel="apple-touch-icon" sizes="180x180" href="images/apple-touch-icon.png?v=46817926">
   <link rel="icon" type="image/png" sizes="32x32" href="images/favicon-32.png?v=45eb35fd">
@@ -13,7 +13,7 @@
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Orrery">
   <meta property="og:title" content="Orrery — Generative Music">
-  <meta property="og:description" content="Generative music in your browser. Orrery composes as it plays, endless evolving eras or whole songs, and its planet moves to the harmony it writes.">
+  <meta property="og:description" content="Generative music in your browser. Orrery composes as it plays, loops that go round seamlessly or whole songs, and its planet moves to the harmony it writes.">
   <meta property="og:url" content="https://orrery.vectorclash.com/">
   <meta property="og:image" content="https://orrery.vectorclash.com/images/og.png?v=209d8938">
   <meta property="og:image:width" content="1200">
@@ -150,7 +150,7 @@
     }
 
     /* ─── The dock ────────────────────────────────────────────────────────── */
-    /* ERAS · SONGS · EDIT and the kaleidoscope, along the bottom like an app's
+    /* LOOPS · SONGS · EDIT and the kaleidoscope, along the bottom like an app's
        tab bar: on a phone a bar across the screen's foot, on wider screens a
        strip under the transport. Everything else stands on it: --dock-h is
        how far its top is from the bottom of the screen. Centred with auto
@@ -229,6 +229,7 @@
        grows the row's width, and a %-transform on a box whose size is
        animating desyncs on mobile. */
     #infinite-ui {
+      --tools-h: 70px;
       position: fixed;
       bottom: calc(var(--dock-h) + 20px);
       left: 0;
@@ -272,8 +273,7 @@
     @media (hover: hover) { #start-btn.playing:hover   { border-color: var(--line-1); color: var(--ink-1); } }
 
     /* Grow out of PLAY's edges while playing; collapsed to nothing (and out
-       of the tab order) while stopped. PREV is for songs alone: eras have no
-       history to go back through. */
+       of the tab order) while stopped. */
     #next-btn, #prev-btn {
       pointer-events: none;
       background: var(--chip);
@@ -338,8 +338,8 @@
     }
 
     /* What's playing, over the transport: a title, the key and tempo, where it
-       has got to, and for eras who's playing (a song's is under MORE, its
-       line given to the song's tools). Before anything plays, what PLAY will play. */
+       has got to, and who's playing, which shows under MORE instead, its line
+       given to the tools. Before anything plays, what PLAY will play. */
     #state-line {
       width: fit-content;
       max-width: 100%;
@@ -355,10 +355,9 @@
       text-shadow: 0 1px 2px #000, 0 0 4px #000, 0 0 10px rgba(0, 0, 0, 0.85), 0 0 18px rgba(100, 140, 200, 0.3);
     }
     #state-line .np-title { font-size: 13px; letter-spacing: 0.2em; color: var(--ink-1); }
-    #state-line .np-players { color: var(--ink-3); }
-    #state-line .np-players:empty, #infinite-ui.songs #state-line .np-players { display: none; }
+    #state-line .np-players { display: none; }
 
-    /* SONGS' tools, between what's playing and the transport: GENRES, LIBRARY,
+    /* LOOPS' and SONGS' tools, between what's playing and the transport: GENRES, LIBRARY,
        KEEP and MORE, each an icon with its name under it, as in an app's
        toolbar. KEEP's heart fills once the song is kept; a tool whose sheet
        is open is lit, with a bar under its name, and closes it again.
@@ -477,7 +476,6 @@
       text-align: left;
     }
     .sheet-open #state-line { display: none; }
-    #infinite-ui.songs { --tools-h: 70px; }
 
     /* MORE's sheet: who's playing in the song, then MORE LIKE THIS and EXPORT. */
     #song-menu-head {
@@ -613,6 +611,7 @@
       color: var(--ink-3);
     }
     #form-row .kind-toggle, #composer-row .kind-toggle, #rhythm-row .kind-toggle { background: transparent; }
+    #loop-fit { font-size: 11px; letter-spacing: 0.1em; color: var(--ink-3); }
     /* RHYTHM's five don't fit the panel at the usual padding, on a phone or in the
        desktop panel's fixed width: the strip takes the row's width and shares it
        evenly, rather than running past the panel's edge. */
@@ -1209,18 +1208,18 @@
     <div id="infinite-ui">
       <div id="library" role="dialog" aria-label="Library" hidden>
         <div id="library-head">
-          <div class="kind-toggle" role="group" aria-label="Which songs">
+          <div class="kind-toggle" role="group" aria-label="Which list">
             <button class="kind-btn library-tab" data-tab="kept">KEPT</button>
-            <button class="kind-btn library-tab" data-tab="recent">RECENT</button>
+            <button class="kind-btn library-tab" data-tab="recent">HEARD</button>
           </div>
           <button id="library-close" class="kind-action">CLOSE</button>
         </div>
         <div id="library-list"></div>
         <div id="library-foot" hidden>
-          <button id="library-copy" class="kind-action" title="Copy a link that brings all these songs into another browser">COPY LIBRARY</button>
+          <button id="library-copy" class="kind-action" title="Copy a link that brings all of these into another browser">COPY LIBRARY</button>
         </div>
       </div>
-      <div id="genre-picker" role="dialog" aria-label="Genres Infinite plays" hidden>
+      <div id="genre-picker" role="dialog" aria-label="Genres LOOPS and SONGS play" hidden>
         <div id="genre-picker-head">
           <span class="group-label">GENRES</span>
           <div class="genre-picker-actions">
@@ -1240,8 +1239,8 @@
         <div id="song-menu-players"></div>
         <div id="song-menu-list">
           <button id="like-btn" class="kind-action menu-item" title="The same hook, with new instruments">MORE LIKE THIS</button>
-          <button id="song-share-btn" class="kind-action menu-item" title="Copy a link to this song">SHARE</button>
-          <button id="song-export-btn" class="kind-action menu-item" title="Save the whole of this song as a WAV">EXPORT</button>
+          <button id="song-share-btn" class="kind-action menu-item" title="Copy a link to what is playing">SHARE</button>
+          <button id="song-export-btn" class="kind-action menu-item" title="Save it as a WAV">EXPORT</button>
         </div>
       </div>
       <div id="state-line">
@@ -1250,12 +1249,12 @@
         <div class="np-where"></div>
         <div class="np-players"></div>
       </div>
-      <div id="song-tools" role="toolbar" aria-label="Songs" hidden>
-        <button id="genres-btn" class="tool-btn" aria-expanded="false" aria-controls="genre-picker" title="Choose which genres the songs come from">
+      <div id="song-tools" role="toolbar" aria-label="Tools">
+        <button id="genres-btn" class="tool-btn" aria-expanded="false" aria-controls="genre-picker" title="Choose which genres the music comes from">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="4.6" y="4.6" width="6.3" height="6.3" rx="1"/><rect x="13.1" y="4.6" width="6.3" height="6.3" rx="1"/><rect x="4.6" y="13.1" width="6.3" height="6.3" rx="1"/><rect x="13.1" y="13.1" width="6.3" height="6.3" rx="1"/></svg>
           <span class="lbl">GENRES</span>
         </button>
-        <button id="library-btn" class="tool-btn" aria-expanded="false" aria-controls="library" title="The songs you've kept, and the ones you've heard lately">
+        <button id="library-btn" class="tool-btn" aria-expanded="false" aria-controls="library" title="What you've kept, and what you've heard lately">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4.75" y="10" width="14.5" height="9.75" rx="1.25"/><path d="M6.75 7h10.5M8.75 4h6.5"/></svg>
           <span class="lbl">LIBRARY</span>
         </button>
@@ -1271,7 +1270,7 @@
       <div id="infinite-controls">
         <button id="prev-btn" tabindex="-1" aria-hidden="true" title="Back to the top of this song, or just after it starts, to the one before">PREV</button>
         <button id="start-btn" title="Play or pause (Space)">PLAY</button>
-        <button id="next-btn" tabindex="-1" aria-hidden="true" title="Move on to the next era">NEXT</button>
+        <button id="next-btn" tabindex="-1" aria-hidden="true" title="Next loop">NEXT</button>
       </div>
     </div>
 
@@ -1406,7 +1405,7 @@
             </div>
           </div>
 
-          <div class="ctrl-row" id="song-row" hidden>
+          <div class="ctrl-row" id="song-row">
             <span class="ctrl-label"></span>
             <button class="kind-action" id="manual-like-btn" title="The same hook, with new instruments. After this, a genre keeps the hook and changes everything else">MORE LIKE THIS</button>
             <button class="kind-action" id="manual-keep-btn" aria-pressed="false">KEEP</button>
@@ -1433,8 +1432,12 @@
 
           <div class="ctrl-row" id="length-row" style="margin-bottom:4px">
             <span class="ctrl-label">LENGTH</span>
-            <input type="range" class="feel-slider" id="manual-length" min="5" max="300" step="5" value="10" title="How long a loop exports for, or how long a song is" aria-label="Length">
+            <input type="range" class="feel-slider" id="manual-length" min="5" max="300" step="1" value="10" title="How long a loop is, exactly, or how long a song is" aria-label="Length">
             <span class="ctrl-value" id="manual-length-value">10s</span>
+          </div>
+          <div class="ctrl-row" id="loop-fit-row" hidden>
+            <span class="ctrl-label"></span>
+            <span id="loop-fit" title="A loop is whole bars, so it plays at the tempo nearest yours that fits them into its length exactly"></span>
           </div>
         </div></div>
       </div>
@@ -1460,7 +1463,7 @@
 
     <!-- The dock: what plays, and how it's seen -->
     <nav id="dock" aria-label="Modes">
-      <button class="dock-btn" data-go="eras" title="Everything changes every 38 seconds">ERAS</button>
+      <button class="dock-btn" data-go="loops" title="One loop after another, each going round seamlessly for half a minute or so">LOOPS</button>
       <button class="dock-btn" data-go="songs" title="One song after another: intro, verses and choruses or builds and drops, outro">SONGS</button>
       <button class="dock-btn" data-go="edit" title="Make your own: genre, feel, instruments, song">EDIT</button>
       <button class="dock-btn" id="kaleido-btn" aria-pressed="false" aria-label="Kaleidoscope" title="Kaleidoscope (K)">

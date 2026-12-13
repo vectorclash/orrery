@@ -16,7 +16,7 @@ scene.add(cages.group, attractor.group);
 attractor.group.scale.setScalar(SCALE);
 
 export function updateCore(ctx) {
-  const beat = music.now > 0 ? transport.beatAt(music.now) : ctx.t * 1.5;
+  const beat = music.now > 0 ? transport.heardBeatAt(music.now) : ctx.t * 1.5;
   cages.update({ ...ctx, beat, alpha: 1 });                       // first: the attractor reads its surface
   attractor.update({ ...ctx, beat, alpha: GAIN, within: 1 });
 }

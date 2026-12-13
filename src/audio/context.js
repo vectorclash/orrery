@@ -20,6 +20,8 @@ export const audio = {
   meter:      null,
   level:      null,
   width:      null, // slow width rider on the master's side channel (see rideWidth)
+  ridersHeldFrom: Infinity, // audio time from which those two stay put (see holdRiders)
+  cycleFrom: null,  // a loop's: where the pass playing began (see cycleTime)
   started:    false,
   // Per-session inputs, rebuilt by beginSession(). Voices connect only to
   // these, so ending a session silences everything it scheduled — including
@@ -582,7 +584,25 @@ function tapeStage(ctx, from, into) {
   sat.curve = SATURATION; sat.oversample = '2x';
   from.connect(direct); direct.connect(into);
   from.connect(delay); delay.connect(soft); soft.connect(sat); sat.connect(wet); wet.connect(into);
-  return { direct, wet, wowDepth, flutterDepth, soft, amount: 0 };
+  return { direct, wet, wow, flutter, wowDepth, flutterDepth, soft, amount: 0 };
+}
+
+// The clock that whatever runs on by itself reads its phase from: a free LFO's sweep,
+// where a stretch of noise starts. In a loop, the time since its pass began, so every
+// pass sweeps and hisses exactly as the one before; otherwise audio time, as always.
+export const cycleTime = t => audio.cycleFrom === null ? t : t - audio.cycleFrom;
+
+// A loop's pass begins at `t` and lasts `seconds` (null: no loop). The tape's wow and
+// flutter run on from the context's start, so in a loop each turns a whole number of
+// times a pass -- 0.47 Hz is 0.5 in a ten-second loop -- and meets each pass where it
+// met the last.
+export function beginCycle(t, seconds) {
+  audio.cycleFrom = seconds ? t : null;
+  const tp = audio.tape;
+  if (!tp) return;
+  for (const [o, hz] of [[tp.wow, 0.47], [tp.flutter, 6.3]]) {
+    o.frequency.setValueAtTime(seconds ? Math.max(1, Math.round(hz * seconds)) / seconds : hz, Math.max(t, audio.ctx.currentTime));
+  }
 }
 // Puts the tape at `amount` (0 off, 1 vaporwave's) from audio time `at`.
 export function setTape(amount, at) {
@@ -611,7 +631,7 @@ const SATURATION = (() => {
 })();
 
 // Leveller. Arrangements differ by ~4–6 dB in loudness (a sparse trio vs a
-// full band), so each era change was a jump in level. Called every scheduler
+// full band), so each change of loop or song would be a jump in level. Called every scheduler
 // tick: it tracks the mix's mean-square level over a few seconds and eases a
 // gain toward the target, within ±LEVEL_RANGE_DB so dynamics within a
 // section survive. Quiet stretches (rests, fades, stop) are ignored rather
@@ -652,7 +672,7 @@ export function rideLevel(now) {
   if (lv.holdsAt?.(now)) return;
   if (10 * Math.log10(e + 1e-12) < LEVEL_TARGET_DB - LEVEL_GATE_DB) return;
   lv.ms = lv.ms === null ? e : lv.ms + (e - lv.ms) * (1 - Math.exp(-dt / LEVEL_TAU));
-  audio.leveler.gain.setTargetAtTime(dbToGain(levelGainDb(lv.ms)), now, 1.0);
+  aim(audio.leveler.gain, dbToGain(levelGainDb(lv.ms)), now, 1.0);
 }
 
 // Width. How wide a mix comes out depends on who is playing: measured over 60
@@ -695,7 +715,36 @@ export function rideWidth(now) {
   w.side2 += (s - w.side2) * k;
   const short = WIDTH_TARGET_DB - 10 * Math.log10((w.side2 + 1e-12) / (w.mid2 + 1e-12));
   const gainDb = Math.max(0, Math.min(WIDTH_MAX_DB, WIDTH_SLOPE * short));
-  w.gain.setTargetAtTime(dbToGain(gainDb), now, 1.0);
+  aim(w.gain, dbToGain(gainDb), now, 1.0);
+}
+
+// The riders' gains, followed as they're set (a time constant from a value), so
+// their value at any moment can be worked out exactly rather than read from the
+// param, which a render running ahead of itself can't do (see render.js).
+const aims = new WeakMap(); // AudioParam → { t0, v0, target, tau }
+function valueAt(param, t) {
+  const a = aims.get(param);
+  if (!a) return param.value;
+  return t <= a.t0 ? a.v0 : a.target + (a.v0 - a.target) * Math.exp(-(t - a.t0) / a.tau);
+}
+function aim(param, target, t, tau) {
+  if (t >= audio.ridersHeldFrom) return;
+  aims.set(param, { t0: t, v0: valueAt(param, t), target, tau });
+  param.setTargetAtTime(target, t, tau);
+}
+
+// From audio time `t` on, the leveller and the width rider stay exactly where they
+// are then and move no more. A loop's export holds them over the pass it keeps, so
+// that pass is at one level and width from its first sample to its last, and plays
+// into itself without a step (see render.js). Called before `t`, after every ride
+// before it.
+export function holdRiders(t) {
+  for (const p of [audio.leveler.gain, audio.width.gain]) {
+    const v = valueAt(p, t);
+    p.cancelScheduledValues(t);
+    p.setValueAtTime(v, t);
+  }
+  audio.ridersHeldFrom = t;
 }
 
 // Starts the leveller as if it had already been listening to a mix of mean
@@ -703,8 +752,10 @@ export function rideWidth(now) {
 // rather than finding it at the first chorus (see songLevels in render.js).
 export function presetLevel(ms) {
   audio.level.ms = ms;
-  audio.leveler.gain.cancelScheduledValues(0);
-  audio.leveler.gain.value = dbToGain(levelGainDb(ms));
+  const g = audio.leveler.gain, v = dbToGain(levelGainDb(ms));
+  g.cancelScheduledValues(0);
+  g.value = v;
+  aims.set(g, { t0: 0, v0: v, target: v, tau: 1 });
 }
 
 // The same, found once the music has started (a live song's level is measured as it
@@ -712,7 +763,7 @@ export function presetLevel(ms) {
 // as a move, in the quiet of an intro.
 export function easeLevel(ms, t) {
   audio.level.ms = ms;
-  audio.leveler.gain.setTargetAtTime(dbToGain(levelGainDb(ms)), t, 1.5);
+  aim(audio.leveler.gain, dbToGain(levelGainDb(ms)), t, 1.5);
 }
 
 const levelGainDb = ms => Math.max(-LEVEL_RANGE_DB, Math.min(LEVEL_RANGE_DB, LEVEL_TARGET_DB - 10 * Math.log10(ms)));
@@ -889,6 +940,8 @@ export function initAudio(ctx = null) {
   const AC = window.AudioContext || window.webkitAudioContext;
   audio.ctx = ctx ?? new AC();
   session = null;
+  audio.ridersHeldFrom = Infinity;
+  audio.cycleFrom = null;
 
   audio.masterGain = audio.ctx.createGain();
   audio.masterGain.gain.value = 0.55;

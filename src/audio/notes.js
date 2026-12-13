@@ -25,7 +25,7 @@ export function logHit(piece, t, vel) {
 }
 
 // The music becomes something new at `t`: a session starts (a new song, or
-// playing from the top), or the next era begins.
+// playing from the top), or LOOPS' next loop begins.
 export function logChange(t) {
   if (!logging) return;
   log[written++ % SIZE] = { kind: 'change', t };

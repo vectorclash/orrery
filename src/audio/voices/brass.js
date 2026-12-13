@@ -1,4 +1,4 @@
-import { audio, getVoiceBus, noise } from '../context.js';
+import { audio, getVoiceBus, noise, cycleTime } from '../context.js';
 import { state, beat, rand, lerp, register, midiToHz, random } from '../../state.js';
 import { createVoice } from '../transport.js';
 import { logNote } from '../notes.js';
@@ -61,7 +61,7 @@ function horn(t, midi, dur, vel, level) {
   env.connect(bus);
 
   // The tongue: air through the lips before the tone locks in.
-  const tongue = noise(t, 0.05, (t * 0.618034 + midi * 0.1) % 1), tBp = filter('bandpass', 1600, 0.9), tEnv = gain(0);
+  const tongue = noise(t, 0.05, ((cycleTime(t) * 0.618034 + midi * 0.1) % 1 + 1) % 1), tBp = filter('bandpass', 1600, 0.9), tEnv = gain(0);
   perc(tEnv.gain, t, peak * 0.35, 0.025, 0.003);
   tongue.connect(tBp); tBp.connect(tEnv); tEnv.connect(bus);
   send(env, audio.reverbSend, 0.32);

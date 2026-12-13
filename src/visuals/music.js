@@ -56,7 +56,7 @@ export const music = {
   ripples:   [],   // note onsets: { x, y, z, role, vel, age }
   strikes:   [],   // drum hits: { kind, vel, age, id }, kind as in hits; id counts up
   chord:     [],   // pitch classes of the sounding chord, root first
-  changes:   0,    // counts up as each new song or era is heard (see logChange)
+  changes:   0,    // counts up as each new song or loop is heard (see logChange)
   scale:     new Set(),
   tonic:     0,
 };
@@ -150,7 +150,7 @@ export function updateMusic(dt) {
   for (const r of music.ripples) r.age += dt;
   while (music.ripples.length && music.ripples[0].age > 1.6) music.ripples.shift();
 
-  music.chord = harmony.chordPcs(transport.beatAt(now));
+  music.chord = harmony.chordPcs(transport.heardBeatAt(now));
   music.tonic = state.rootMidi % 12;
   music.scale = new Set(currentScale().map(i => (state.rootMidi + i) % 12));
 }

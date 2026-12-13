@@ -1,4 +1,4 @@
-import { audio, voiceIn } from './context.js';
+import { audio, voiceIn, cycleTime } from './context.js';
 import { midiToHz, clamp, random } from '../state.js';
 import { seeded, hashSeed } from '../random.js';
 
@@ -103,7 +103,7 @@ export function wander(t, stop, depth, key = 0) {
   const src = audio.ctx.createBufferSource();
   src.buffer = wanderBuffer();
   src.loop = true;
-  const at = ((t * 0.618034 + key * 0.381966) % 1 + 1) % 1;
+  const at = ((cycleTime(t) * 0.618034 + key * 0.381966) % 1 + 1) % 1;
   src.start(t, at * WANDER_SECONDS);
   src.stop(stop);
   const g = gain(depth);
@@ -136,7 +136,7 @@ export function freeLfo(shape, hz, t, stop, shift = 0) {
   src.buffer = cycles.get(key);
   src.loop = true;
   const period = src.buffer.duration;
-  src.start(t, (((t / period + shift) % 1) + 1) % 1 * period);
+  src.start(t, (((cycleTime(t) / period + shift) % 1) + 1) % 1 * period);
   src.stop(stop);
   return src;
 }

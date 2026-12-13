@@ -1,9 +1,9 @@
 import { arrival, libraryLink, canCopyLibrary } from './move.js'; // first: Orrery's old address sends visitors to its new one, with their library
-import { state, rootName, START_DELAY, LOOKAHEAD, ROOT_BASE_MIDI, LATEST_COMPOSER, pick } from './state.js';
+import { state, START_DELAY, LOOKAHEAD, ROOT_BASE_MIDI, LATEST_COMPOSER, pick } from './state.js';
 import { audio, ensureAudioRunning, audioStopped, setRoom, ROOMS, heardTime } from './audio/context.js';
 import { everyTick } from './audio/ticker.js';
 import {
-  tick, pickVoices, setActiveVoices, applyPlan, startSession, roomFor,
+  tick, applyPlan, startSession,
   bassVoice, padVoice, melodyVoice, textureVoice, pluckVoice,
   bellVoice, arpeggioVoice, malletVoice, droneVoice, fluteVoice,
   choirVoice, stringsVoice, rhodesVoice, organVoice, glassVoice,
@@ -13,9 +13,11 @@ import {
   stabVoice, voxVoice, sawpluckVoice, guitarVoice,
   pianoVoice, epianoVoice, cowbellVoice, chipVoice, chiparpVoice,
   rockgtrVoice, leadgtrVoice, fmleadVoice,
-  activeVoices, eraTimer, ERA_DURATION, requestEra, eraDue, eraBegan, changeLandsAt,
-  songFor, shortestFor, songOver, unloadSong, resumeSession, setSongFeel, rearrangeSong, setSongLevels,
+  activeVoices, changeLandsAt,
+  songFor, shortestFor, songOver, resumeSession, setSongFeel, rearrangeSong, setSongLevels,
+  loop, setLoop, setPlanVoices, loopPosition, queueLoop, holdLoop, loopDue, nextBar,
 } from './audio/scheduler.js';
+import { loopShape } from './audio/loop.js';
 import { transport } from './audio/transport.js';
 import { song, songSeconds, formFor, shortestSong } from './audio/song.js';
 import { LANGUAGE_NAMES, voicesOf } from './audio/language.js';
@@ -139,6 +141,8 @@ const sweepSlider     = document.getElementById('sweep-slider');
 const sweepVal        = document.getElementById('sweep-val');
 const lengthInput     = document.getElementById('manual-length');
 const lengthValue     = document.getElementById('manual-length-value');
+const loopFitRow      = document.getElementById('loop-fit-row');
+const loopFit         = document.getElementById('loop-fit');
 const voiceGroups     = document.getElementById('voice-groups');
 const manualPlayBtn        = document.getElementById('manual-play-btn');
 const manualStopBtn        = document.getElementById('manual-stop-btn');
@@ -166,7 +170,6 @@ const composerBtns         = document.querySelectorAll('.composer-btn');
 const rhythmBtns           = document.querySelectorAll('.rhythm-btn');
 const prevBtn              = document.getElementById('prev-btn');
 const moreBtn              = document.getElementById('more-btn');
-const songTools            = document.getElementById('song-tools');
 const songMenuEl           = document.getElementById('song-menu');
 const songMenuTitle        = document.getElementById('song-menu-title');
 const songMenuPlayers      = document.getElementById('song-menu-players');
@@ -174,7 +177,6 @@ const songMenuClose        = document.getElementById('song-menu-close');
 const keepBtn              = document.getElementById('keep-btn');
 const likeBtn              = document.getElementById('like-btn');
 const songShareBtn         = document.getElementById('song-share-btn');
-const songRow              = document.getElementById('song-row');
 const manualLikeBtn        = document.getElementById('manual-like-btn');
 const manualKeepBtn        = document.getElementById('manual-keep-btn');
 const libraryBtn           = document.getElementById('library-btn');
@@ -202,10 +204,11 @@ let paused            = false;  // playing, held where it is (one mode plays at 
 let exporting         = false;
 let exportId          = 0;      // incremented on each new export or cancellation
 let exportBtn         = null;   // the button whose export is running
-let infiniteKind      = localStorage.getItem('orrery.infinite') === 'songs' ? 'songs' : 'eras';
-let songPlan          = null;   // the song Infinite mode is playing (or last played)
+let infiniteKind      = localStorage.getItem('orrery.infinite') === 'songs' ? 'songs' : 'loops'; // (once 'eras': LOOPS)
+let streamPlan        = null;   // the song or loop Infinite mode is being heard playing (or last played)
 let manualForm        = 'loop'; // Edit mode: a LOOP of the arrangement, or a SONG made from it
 let manualSongSeed    = newSeed();
+let manualLoopSeed    = newSeed(); // the loop's, as the song's: the same loop until NEW LOOP
 let manualWriting     = null;   // the seed of the song this one takes its chords and hook from, if any
 let manualHook        = null;   // the chords and hook it's been given as notes, if any (see audio/transcribe.js)
 let linked            = null; // the configuration the address bar's link describes (see forgetStaleLink)
@@ -240,7 +243,9 @@ const signed = x => (x >= 0 ? '+' : '') + x;
 function showFeel() {
   rootSelect.value       = state.rootMidi - ROOT_BASE_MIDI;
   scaleSelect.value      = state.scaleIdx;
-  bpmSlider.value        = state.tempo;
+  // A loop plays at the tempo that fits its bars into its length (see loop.js); the
+  // slider keeps the tempo asked for.
+  if (!(loop.current && state.tempo === loop.current.tempo)) bpmSlider.value = state.tempo;
   bpmValue.textContent   = bpmSlider.value;
   octaveSlider.value     = state.octaveShift;
   octaveVal.textContent  = signed(state.octaveShift);
@@ -504,6 +509,15 @@ function randomizeFeel() {
   flashSection('section-feel');
 }
 
+// A room as spacious as the feel, one size smaller when it's fast: a cathedral tail
+// under 120 bpm sixteenths is mush.
+const ROOM_ORDER = ['studio', 'room', 'hall', 'cathedral'];
+function roomFor(spaciousness, tempo) {
+  let i = spaciousness < 0.35 ? 0 : spaciousness < 0.6 ? 1 : spaciousness < 0.8 ? 2 : 3;
+  if (tempo > 115) i = Math.max(0, i - 1);
+  return ROOM_ORDER[i];
+}
+
 function freeFeel() {
   const tempo        = Math.floor(Math.random() * 91) + 50; // 50–140
   const spaciousness = round2(Math.random() * 0.8 + 0.1);
@@ -563,6 +577,7 @@ function randomizeAll() {
     applyGenre(weightedGenre(), { vary: true, guests: r < WILDCARD + CROSSED });
   }
   manualSongSeed = newSeed();
+  manualLoopSeed = newSeed();
   if (manualForm === 'song') {
     songLength = drawnLength();
     lengthInput.value = songLength;
@@ -629,7 +644,7 @@ function makeCheckbox(key, label, exclusiveKeys = null) {
 
 // The panel is grouped for finding things: the drums by kind (the genre
 // panel's two groups) and the voices by the part they play in an arrangement
-// -- the roles Infinite mode builds its eras from. Display only: the summary,
+// -- the roles a song's sections bring them in by. Display only: the summary,
 // share links and the order a manual plan lists its voices in follow
 // BASS_SUBTYPES, DRUMS_SUBTYPES and SIMPLE_VOICES, which are untouched.
 const DRUM_GROUPS = [
@@ -726,6 +741,8 @@ for (const [slider, out, key, show] of [
   [chordSlider,   chordVal,   'chordBeats',   String],
 ]) {
   slider.addEventListener('input', () => {
+    // A loop's tempo is the one that fits (see followLoop), never the slider's as it is.
+    if (key === 'tempo' && loop.current) { out.textContent = show(parseFloat(slider.value)); followLoop(); return; }
     state[key] = parseFloat(slider.value);
     out.textContent = show(state[key]);
     clearGenreHighlight();
@@ -749,21 +766,11 @@ scaleSelect.addEventListener('change', () => {
 roomSelect.addEventListener('change', () => { applyFeel({ room: roomSelect.value }); clearGenreHighlight(); });
 
 // Carry what Infinite mode was playing into the edit panel's controls: a song
-// whole (see showSong), an era as a LOOP of its key, feel and instruments.
-// Infinite's ticks have stopped by the time this runs, so its era evolution
-// can't go on changing them.
+// whole (see showSong), a loop as its link opens it, so it goes on unchanged.
+// Infinite's ticks have stopped by the time this runs.
 function syncManualFromInfinite() {
-  if (infiniteKind === 'songs' && songPlan) {
-    showSong(songPlan);
-    return;
-  }
-  clearGenreHighlight();
-  showFeel();
-  setInstruments(new Set([
-    `bass:${bassVoice.style}`,
-    ...activeVoices.map(v => v.name === 'drums' ? `drums:${v.style}` : v.name),
-  ].filter(k => k in manualEnabled)));
-  setForm('loop');
+  if (infiniteKind === 'songs' && streamPlan) showSong(streamPlan);
+  else if (infiniteKind === 'loops' && loopPlaying) applyConfig(decodeConfig(entryFor(loopPlaying).link));
 }
 
 // The state's settings, not its getters (rootBase), which can't be set back.
@@ -772,12 +779,13 @@ const settingsOf = s => Object.fromEntries(
 
 // Switching to EDIT doesn't stop the music: what plays carries on, now Edit's,
 // with the controls describing it. A song goes on from where it has got to,
-// and still stops at its end; an era goes on as a LOOP, no longer evolving, as
-// Edit's loops don't. Paused, it stays paused, and PLAY carries on.
+// and still stops at its end; a loop goes round as it was, for good: no other
+// comes after it. Paused, it stays paused, and PLAY carries on.
 function handOverToEdit() {
   // Mid-fade into another song, which hasn't started yet: stop, as before.
   if (switching) { stopInfinite(); syncManualFromInfinite(); return; }
   releaseInfinite();
+  holdLoop();
   // The controls take the song's own feel; what plays keeps its section's (a
   // lifted key, the energy), set only as each section starts. So the shared
   // state comes through the sync as it was.
@@ -811,8 +819,8 @@ function showSong(plan) {
 }
 
 // ─── Modes and the dock ───────────────────────────────────────────────────────
-// Two modes, Infinite and Edit, and Infinite plays ERAS or SONGS: the dock puts
-// the three side by side. ERAS or SONGS from Edit goes back to Infinite as it
+// Two modes, Infinite and Edit, and Infinite plays LOOPS or SONGS: the dock puts
+// the three side by side. LOOPS or SONGS from Edit goes back to Infinite as it
 // was left, then to that kind if it's the other one (see setKind).
 function switchMode(mode) {
   if (mode === currentMode) return;
@@ -919,14 +927,12 @@ function showNowPlaying(...lines) {
   }
 }
 
-// Before anything plays: what PLAY will play, and for songs, from how many genres.
+// Before anything plays: what PLAY will play, and from how many genres.
 function showIdle() {
-  if (infiniteKind === 'songs') {
-    const on = GENRES.length - genresOff.size;
-    showNowPlaying('SONGS', 'ONE WHOLE SONG AFTER ANOTHER', on === GENRES.length ? `FROM ALL ${on} GENRES` : `FROM ${on} OF ${GENRES.length} GENRES`);
-  } else {
-    showNowPlaying('ERAS', 'ENDLESS, AND EVERYTHING CHANGES', `EVERY ${ERA_DURATION} SECONDS`);
-  }
+  const on = GENRES.length - genresOff.size;
+  const from = on === GENRES.length ? `FROM ALL ${on} GENRES` : `FROM ${on} OF ${GENRES.length} GENRES`;
+  if (infiniteKind === 'songs') showNowPlaying('SONGS', 'ONE WHOLE SONG AFTER ANOTHER', from);
+  else showNowPlaying('LOOPS', 'ONE SEAMLESS LOOP AFTER ANOTHER', from);
 }
 
 // A line of names, broken only between them: RUMBLE BASS never splits.
@@ -939,17 +945,22 @@ function partName(name, style) {
   return voiceLabel(voiceByKey.get(name) ?? { key: name });
 }
 
-// The line describes what's heard: a new era's key and voices wait until the
-// era reaches the speakers, and until then the old one reads full time.
-let shownEra = 0;
-function updateInfiniteDisplay() {
-  if (state.era !== shownEra && heardTime() < transport.timeAt(eraBegan)) return;
-  shownEra = state.era;
+// The loop being heard (see heardLoop), from its plan: its genre, key, the tempo its
+// bars are fitted to, its room, which time round it is and how far through, and who
+// plays.
+function updateLoopDisplay() {
+  const plan = streamPlan;
+  if (!plan?.loop) return;
+  const p = loopPosition(heardTime());
+  const { rootMidi, scaleIdx, room } = plan.state;
   showNowPlaying(
-    `ERA ${state.era + 1}`,
-    nameLine([`${rootName()} ${SCALE_LABELS[state.scaleIdx]}`, `${Math.round(state.tempo)} BPM`, `OCT ${signed(state.octaveShift)}`, ROOMS[state.room].label]),
-    `${clock(Math.min(eraTimer, ERA_DURATION))} / ${clock(ERA_DURATION)}`,
-    nameLine([partName('bass', bassVoice.style), ...activeVoices.map(v => partName(v.name, v.style))]),
+    plan.genre,
+    nameLine([`${ROOT_NAMES[rootMidi - ROOT_BASE_MIDI]} ${SCALE_LABELS[scaleIdx]}`, `${tempoText(loopShape(plan).tempo)} BPM`, ROOMS[room].label]),
+    p ? `LOOP · ${p.pass > 1 ? `ROUND ${p.pass} · ` : ''}${clock(p.into)} / ${clock(p.seconds)}` : '',
+    nameLine([
+      ...(plan.bassStyle ? [partName('bass', plan.bassStyle)] : []),
+      ...plan.voices.map(n => n === 'drums' ? partName('drums', plan.drumStyle) : partName(n)),
+    ]),
   );
 }
 
@@ -997,7 +1008,7 @@ function updateSongDisplay() {
   const drums = () => partName('drums', drumsVoice.style) + (sec.drums && sec.drums !== 'full' ? ` (${sec.drums.toUpperCase()})` : '');
   const key = ROOT_NAMES[(song.base.rootMidi - ROOT_BASE_MIDI + sec.shift) % 12];
   songLines = [
-    songEntry?.variation ? `${songPlan.genre} · VARIATION` : songPlan.genre,
+    streamEntry?.variation ? `${streamPlan.genre} · VARIATION` : streamPlan.genre,
     nameLine([`${key} ${SCALE_LABELS[state.scaleIdx]}`, `${Math.round(state.tempo)} BPM`, ROOMS[state.room].label]),
     `${p.label.toUpperCase()} · ${p.at} / ${p.of}`,
     nameLine([...(sec.bass ? [partName('bass', bassVoice.style)] : []), ...sec.voices.map(n => n === 'drums' ? drums() : partName(n))]),
@@ -1006,7 +1017,7 @@ function updateSongDisplay() {
 }
 
 function showNext(shown) {
-  for (const [btn, on] of [[nextBtn, shown], [prevBtn, shown && infiniteKind === 'songs']]) {
+  for (const [btn, on] of [[nextBtn, shown], [prevBtn, shown]]) {
     btn.classList.toggle('shown', on);
     btn.tabIndex = on ? 0 : -1;
     btn.setAttribute('aria-hidden', String(!on));
@@ -1036,31 +1047,6 @@ function stopInfinite() {
   muteAudio();
 }
 
-function startEras() {
-  unloadSong();
-  state.composer    = LATEST_COMPOSER;
-  state.rhythm      = 'auto';
-  state.language    = pick(LANGUAGE_NAMES);
-  state.scaleIdx    = 0;
-  state.rootMidi    = ROOT_BASE_MIDI;
-  state.tempo       = Math.floor(Math.random() * 79) + 52; // 52–130
-  state.octaveShift = pick([-1, 0, 0, 1]);
-  state.harmonyLock = 0.78;
-  state.pump        = 0; // Infinite mode's eras have no sidechain
-  state.sweep       = 0; // or filter sweep
-  state.chordBeats  = 4;
-  state.room        = roomFor(state.spaciousness, state.tempo);
-
-  pickVoices();
-  bassVoice.reroll();
-  drumsVoice.reroll();
-
-  startSession(audio.ctx.currentTime + START_DELAY);
-  tick();
-  shownEra = state.era;
-  updateInfiniteDisplay();
-}
-
 // A new song from a genre's kit and a varied feel. What keeps a playlist from
 // sounding samey is partly what it just played: not one of the last few genres, if
 // it can help it not the same mode as the last song, and not a chord loop it has
@@ -1072,25 +1058,45 @@ const recentGenres = [];
 const recentLoops  = [];
 const heldBy = s => s.sections.find(x => x.hook)?.prog.join(' ') ?? '';
 
-function composeInfiniteSong() {
+// A genre of those chosen, not one played lately (see above).
+function freshGenre() {
   const allowed = GENRES.filter(x => !genresOff.has(x.name));
   const fresh = allowed.filter(x => !recentGenres.includes(x));
   const g = weightedGenre(GENRES.filter(x => !(fresh.length ? fresh
     : allowed.length > 1 ? allowed.filter(y => y !== recentGenres.at(-1)) : allowed).includes(x)));
-  const kit = Math.random() < INFINITE_CROSSED ? crossKit : rollKit;
-  let plan = null, loop = '';
-  for (let tries = 0; tries < 8; tries++) {
-    plan = planFromKeys({ octaveShift: 0, ...genreFeel(g, true), composer: LATEST_COMPOSER, rhythm: 'auto' }, kit(g, true), newSeed());
-    loop = heldBy(songFor(plan));
-    if (plan.state.scaleIdx !== songPlan?.state.scaleIdx && !recentLoops.includes(loop)) break;
-  }
   recentGenres.push(g);
   if (recentGenres.length > RECENT_GENRES) recentGenres.shift();
+  return g;
+}
+const streamFeel = g => ({ octaveShift: 0, ...genreFeel(g, true), composer: LATEST_COMPOSER, rhythm: 'auto' });
+const streamKit = () => (Math.random() < INFINITE_CROSSED ? crossKit : rollKit);
+
+function composeInfiniteSong() {
+  const g = freshGenre();
+  const kit = streamKit();
+  let plan = null, loop = '';
+  for (let tries = 0; tries < 8; tries++) {
+    plan = planFromKeys(streamFeel(g), kit(g, true), newSeed());
+    loop = heldBy(songFor(plan));
+    if (plan.state.scaleIdx !== streamPlan?.state.scaleIdx && !recentLoops.includes(loop)) break;
+  }
   recentLoops.push(loop);
   if (recentLoops.length > RECENT_LOOPS) recentLoops.shift();
   plan.genre = g.name;
   return plan;
 }
+
+// A loop for LOOPS: a genre's, as a song is, a length a picture or an ad might want,
+// and played as its link plays it (see planOf), so what's kept is what was heard.
+const LOOP_LENGTHS = [8, 10, 10, 12, 15, 16, 20]; // seconds
+function composeInfiniteLoop() {
+  const g = freshGenre();
+  const { song: { seed }, ...plan } = planFromKeys(streamFeel(g), streamKit()(g, true), newSeed());
+  plan.loop = { seed, length: pick(LOOP_LENGTHS) };
+  plan.genre = g.name;
+  return planOf(entryFor(plan));
+}
+const composeInfinite = () => (infiniteKind === 'songs' ? composeInfiniteSong() : composeInfiniteLoop());
 
 // MORE LIKE THIS: the same chords and the same hook (the writing seed, see writeSong
 // in audio/song.js), in the same key and tempo, with new instruments and an arrangement
@@ -1131,25 +1137,34 @@ async function moreLikeThis(plan) {
 
 
 // ─── History ──────────────────────────────────────────────────────────────────
-// Infinite's songs are a player's queue: PREV goes back through what it has played,
-// NEXT forward through it again, and past the end there's a new song. It's the
-// library's recent list, so it reaches back past a reload.
-let songEntry = null;                         // the song playing, as the library has it
-let place = library.recent.length - 1;        // where in the history that is
+// LOOPS' and SONGS' are each a player's queue: PREV goes back through what it has
+// played, NEXT forward through it again, and past the end there's a new one. They're
+// the library's heard lists, so they reach back past a reload.
+let streamEntry = null; // what's heard, as the library has it
+const historyOf = kind => library.history(kind === 'songs' ? 'song' : 'loop');
+const places = {        // where in each history what's playing is
+  songs: historyOf('songs').length - 1,
+  loops: historyOf('loops').length - 1,
+};
 
+// A song's entry, or a loop's: its link, and what the library shows of it.
 function entryFor(plan) {
+  const about = { genre: plan.genre, root: plan.state.rootMidi, scale: plan.state.scaleIdx, at: Date.now() };
+  if (plan.loop) {
+    return { link: linkForPlan(plan), kind: 'loop', ...about, tempo: +loopShape(plan).tempo.toFixed(1), seconds: plan.loop.length };
+  }
   const s = songFor(plan);
   return {
-    link: linkForPlan(plan, s.target), genre: plan.genre, root: plan.state.rootMidi, scale: plan.state.scaleIdx,
-    tempo: plan.state.tempo, seconds: Math.round(songSeconds(s)), at: Date.now(),
+    link: linkForPlan(plan, s.target), kind: 'song', ...about, tempo: plan.state.tempo, seconds: Math.round(songSeconds(s)),
     ...(plan.song.writing === undefined && !plan.song.hook ? {} : { variation: true }),
   };
 }
 
-// An entry's song, as Infinite plays them: at the octave it was written for.
+// An entry's song or loop, as Infinite plays them: at the octave it was written for.
+// A loop from before loops repeated has no seed, and isn't one Infinite can play.
 function planOf(entry) {
   const cfg = decodeConfig(entry.link);
-  if (!cfg?.song) return null;
+  if (!cfg?.song && !cfg?.loop) return null;
   const plan = planFromConfig(cfg);
   plan.state.octaveShift = 0;
   plan.genre = entry.genre;
@@ -1157,34 +1172,83 @@ function planOf(entry) {
 }
 
 function fromHistory(i) {
-  const plan = planOf(library.recent[i]);
-  if (plan) place = i;
+  const plan = planOf(historyOf(infiniteKind)[i]);
+  if (plan) places[infiniteKind] = i;
   return plan;
 }
 
-// A song that isn't from the history goes in straight after the one playing, so PREV
+// One that isn't from the history goes in straight after the one playing, so PREV
 // comes back to that one, and NEXT carries on from where it was.
 function played(plan) {
-  place = library.played(entryFor(plan), place + 1);
+  const kind = plan.loop ? 'loops' : 'songs';
+  places[kind] = library.played(entryFor(plan), places[kind] + 1);
   return plan;
 }
 
-const planAfter  = () => (place < library.recent.length - 1 && fromHistory(place + 1)) || played(composeInfiniteSong());
-const planBefore = () => (place > 0 && fromHistory(place - 1)) || songPlan;
+const planAfter = () => {
+  const i = places[infiniteKind];
+  return (i < historyOf(infiniteKind).length - 1 && fromHistory(i + 1)) || played(composeInfinite());
+};
+const planBefore = () => {
+  const i = places[infiniteKind];
+  return (i > 0 && fromHistory(i - 1)) || streamPlan;
+};
 
-function startSong(plan) {
-  songPlan = plan;
-  songEntry = entryFor(plan);
-  applyPlan(plan);
-  startSession(audio.ctx.currentTime + START_DELAY);
-  measureLive(plan);
-  tick();
-  updateSongDisplay();
+// What's heard is what KEEP, SHARE, EXPORT and the lines over the transport are about.
+function hear(plan) {
+  streamPlan = plan;
+  streamEntry = entryFor(plan);
   updateKindUI();
   showKept();
   if (sheetShown === 'library') showLibrary();
 }
 
+function startStream(plan) {
+  applyPlan(plan);
+  startSession(audio.ctx.currentTime + START_DELAY);
+  measureLive(plan);
+  coming.length = 0;
+  if (plan.loop) { loopPlaying = plan; coming.push({ from: transport.timeAt(0), plan }); }
+  hear(plan);
+  tick();
+  if (plan.loop) updateLoopDisplay(); else updateSongDisplay();
+}
+
+// ─── LOOPS ────────────────────────────────────────────────────────────────────
+// One loop after another, each going round for half a minute or so, then the next at
+// the end of a pass, whole: its genre, feel and instruments from its first beat (see
+// queueLoop). Which comes next is asked for there, when it starts, so the history
+// moves when the music does. What's heard lags what's scheduled by the output's
+// latency (two seconds over AirPlay): `coming` holds each loop from the audio time it
+// starts, and the oldest that has started is the one heard.
+const LOOP_GOES_ON = 30; // seconds, at least, that each goes round for
+const roundsOf = seconds => Math.max(2, Math.ceil(LOOP_GOES_ON / seconds));
+let loopPlaying = null;  // the loop the scheduler has: what EDIT carries on with
+const coming = [];       // { from: audio time, plan }, oldest first
+
+// The loop `choose()` gives, when its time comes.
+const loopFrom = choose => t => {
+  const plan = choose();
+  loopPlaying = plan;
+  coming.push({ from: t, plan });
+  return plan;
+};
+
+function heardLoop() {
+  const t = heardTime();
+  while (coming.length > 1 && coming[1].from <= t) coming.shift();
+  if (coming[0] && coming[0].plan !== streamPlan && coming[0].from <= t) hear(coming[0].plan);
+}
+
+// Another loop at the next bar line; paused, it plays again with it. Stopped, it starts.
+async function goToLoop(choose, btn) {
+  if (!infiniteRunning) { startOn = choose; startInfinite(); return; }
+  if (paused && !await resumeInfinite()) return;
+  queueLoop(nextBar(), loopFrom(choose));
+  if (btn) showPending(btn, loopDue());
+}
+
+// ─── SONGS ────────────────────────────────────────────────────────────────────
 // Straight on to another song, with a quick fade instead of a cut. `plan` is asked for
 // when it starts, so a press that's ignored here moves nothing in the history.
 let switching = false;
@@ -1195,10 +1259,10 @@ function switchSong(plan) {
   setTimeout(() => {
     switching = false;
     if (!infiniteRunning) return;
-    if (!paused) unmuteAudio(); // switched to ERAS meanwhile: they're already playing
+    if (!paused) unmuteAudio(); // switched to LOOPS meanwhile: they're already playing
     if (infiniteKind === 'songs') {
       letSongGo();
-      startSong(plan());
+      startStream(plan());
       if (outgoing) outgoing.until = transport.timeAt(0);
     }
   }, 170);
@@ -1213,8 +1277,11 @@ async function goToSong(plan, btn = null) {
   if (btn) showPending(btn);
   if (!infiniteRunning) { startOn = plan; startInfinite(); return; }
   if (!paused) switchSong(plan);
-  else if (await resumeInfinite()) startSong(plan());
+  else if (await resumeInfinite()) startStream(plan());
 }
+
+// Another of whichever Infinite plays, as NEXT, PREV or the library ask.
+const goTo = (choose, btn) => (infiniteKind === 'songs' ? goToSong(choose, btn) : goToLoop(choose, btn));
 
 function infiniteTick() {
   tick();
@@ -1223,16 +1290,19 @@ function infiniteTick() {
     if (songOver() && audio.ctx.currentTime > transport.timeAt(song.current.end) + song.current.ring) nextSongNow();
     updateSongDisplay();
   } else {
-    updateInfiniteDisplay();
-    // An era that has run its time waits for the next chord change; NEXT
-    // counts down to it just as if it had been pressed.
-    const due = eraDue();
-    if (due !== null) showPending(nextBtn, due);
+    // A loop that has gone round its last time hands over at its end; NEXT counts
+    // down to it just as if it had been pressed.
+    if (loop.current && loopDue() === null && loop.passes >= roundsOf(loop.current.seconds)) {
+      queueLoop(loop.current.beats, loopFrom(planAfter));
+      showPending(nextBtn, loopDue());
+    }
+    heardLoop();
+    updateLoopDisplay();
   }
   pauseIfSilenced();
 }
 
-// Holds the song (or era) where it is, NEXT still offered; PLAY carries on.
+// Holds the song (or loop) where it is, NEXT still offered; PLAY carries on.
 function pauseInfinite() {
   infiniteTicks?.();
   infiniteTicks = null;
@@ -1259,9 +1329,7 @@ const startInfinite = oneStart(async () => {
   if (!await startAudio()) return;
 
   showInfinitePlaying(true);
-
-  if (infiniteKind === 'songs') startSong((startOn ?? (() => played(composeInfiniteSong())))());
-  else startEras();
+  startStream((startOn ?? (() => played(composeInfinite())))());
   startOn = null;
   infiniteRunning = true;
   showNext(true);
@@ -1269,62 +1337,54 @@ const startInfinite = oneStart(async () => {
   updateKindUI();
 });
 
-// Eras: a new era at the next bar line, without stopping. Songs: the next
-// song, straight away. Paused, either plays again with the change (a new
-// song starts from silence, so it needs no fade).
-nextBtn.addEventListener('click', async () => {
-  if (!infiniteRunning) return;
-  if (infiniteKind === 'songs') {
-    goToSong(planAfter, nextBtn);
-    return;
-  }
-  if (paused && !await resumeInfinite()) return;
-  requestEra();
-  showPending(nextBtn, eraDue());
+// Songs: the next song, straight away. Loops: the next loop, at the next bar line.
+nextBtn.addEventListener('click', () => {
+  if (infiniteRunning) goTo(planAfter, nextBtn);
 });
 
 // PREV, as any player has it: back to the top of this song, or if you've only just
-// started it, to the one before.
+// started it, to the one before. A loop goes round anyway: PREV is the one before.
 const PREV_RESTARTS_AFTER = 3; // seconds
 
 prevBtn.addEventListener('click', () => {
-  if (!infiniteRunning || infiniteKind !== 'songs') return;
+  if (!infiniteRunning) return;
+  if (infiniteKind === 'loops') { goToLoop(planBefore, prevBtn); return; }
   const heard = transport.beatAt(heardTime()) * 60 / state.tempo;
-  goToSong(heard > PREV_RESTARTS_AFTER ? () => songPlan : planBefore, prevBtn);
+  goToSong(heard > PREV_RESTARTS_AFTER ? () => streamPlan : planBefore, prevBtn);
 });
 
 // ─── Keeping a song ───────────────────────────────────────────────────────────
-function showKeep(btn, kept) {
+function showKeep(btn, kept, what = 'song') {
   (btn.querySelector('.lbl') ?? btn).textContent = kept ? 'KEPT' : 'KEEP';
   btn.classList.toggle('on', kept);
   btn.setAttribute('aria-pressed', String(kept));
-  btn.title = kept ? 'In your library. Press to take it out' : 'Keep this song in your library';
+  btn.title = kept ? 'In your library. Press to take it out' : `Keep this ${what} in your library`;
 }
-function showKept() { showKeep(keepBtn, !!songEntry && library.isKept(songEntry.link)); }
-function showManualKept() { showKeep(manualKeepBtn, manualForm === 'song' && library.isKept(shareConfig())); }
+function showKept() { showKeep(keepBtn, !!streamEntry && library.isKept(streamEntry.link), infiniteKind === 'songs' ? 'song' : 'loop'); }
+function showManualKept() { showKeep(manualKeepBtn, library.isKept(shareConfig()), manualForm); }
 
 keepBtn.addEventListener('click', () => {
-  if (!songEntry) return;
-  if (library.isKept(songEntry.link)) library.unkeep(songEntry.link);
-  else library.keep(songEntry);
+  if (!streamEntry) return;
+  if (library.isKept(streamEntry.link)) library.unkeep(streamEntry.link);
+  else library.keep(streamEntry);
   showKept();
   if (sheetShown === 'library') showLibrary();
 });
 
 likeBtn.addEventListener('click', async () => {
-  const plan = songPlan;
+  const plan = streamPlan;
   if (!plan) return;
   showPending(likeBtn);
   const like = await moreLikeThis(plan);
   // If you've moved on while its hook was being read, this was for a song that's gone.
-  if (plan === songPlan && currentMode === 'infinite') goToSong(() => played(like));
+  if (plan === streamPlan && currentMode === 'infinite') goToSong(() => played(like));
 });
 
-// SHARE: a link to the song playing, as the library's LINK gives it. It opens in
+// SHARE: a link to the song or loop playing, as the library's LINK gives it. It opens in
 // Edit, as every link does.
 songShareBtn.addEventListener('click', () => {
-  if (!songEntry) return;
-  navigator.clipboard.writeText(linkTo(songEntry)).then(
+  if (!streamEntry) return;
+  navigator.clipboard.writeText(linkTo(streamEntry)).then(
     () => { songShareBtn.textContent = 'COPIED!'; },
     () => { songShareBtn.textContent = 'FAILED'; });
   setTimeout(() => { songShareBtn.textContent = 'SHARE'; }, 1600);
@@ -1337,6 +1397,7 @@ function manualSong() {
   return plan;
 }
 
+// Edit keeps loops too, at the tempo their bars are fitted to.
 manualKeepBtn.addEventListener('click', () => {
   const link = shareConfig();
   if (library.isKept(link)) library.unkeep(link);
@@ -1361,9 +1422,9 @@ manualLikeBtn.addEventListener('click', async () => {
 });
 
 // ─── The library ──────────────────────────────────────────────────────────────
-// The songs you've kept, and the ones you've heard lately (see library.js). Each can
-// be played, or copied as a link; a kept one takes two presses to remove, since a song
-// found by luck may not come round again.
+// The songs and loops you've kept, and the ones you've heard lately (see library.js).
+// Each can be played, or copied as a link; a kept one takes two presses to remove,
+// since one found by luck may not come round again.
 let libraryTab = 'kept';
 
 const scaleLabel = entry => `${ROOT_NAMES[entry.root - ROOT_BASE_MIDI]} ${SCALE_LABELS[entry.scale]}`;
@@ -1389,9 +1450,9 @@ function libraryButton(label, title, onClick) {
 }
 
 // Asks once more before `onSure`, for as long as the question stays up.
-function removeButton(onSure) {
+function removeButton(onSure, what) {
   let timer = 0;
-  const btn = libraryButton('REMOVE', 'Take this song out of your library', () => {
+  const btn = libraryButton('REMOVE', `Take this ${what} out of your library`, () => {
     if (timer) { clearTimeout(timer); onSure(); return; }
     btn.textContent = 'SURE?';
     timer = setTimeout(() => { timer = 0; btn.textContent = 'REMOVE'; }, 2500);
@@ -1402,12 +1463,13 @@ function removeButton(onSure) {
 function libraryRow(entry) {
   const row = document.createElement('div');
   row.className = 'library-row';
-  row.classList.toggle('current', entry.link === songEntry?.link);
+  row.classList.toggle('current', entry.link === streamEntry?.link);
   const about = document.createElement('div');
   about.className = 'library-about';
   const name = document.createElement('div');
   name.className = 'library-name';
-  name.textContent = entry.variation ? `${entry.genre} · VARIATION` : entry.genre;
+  const what = entry.kind === 'loop' ? 'loop' : 'song';
+  name.textContent = what === 'loop' ? `${entry.genre} · LOOP` : entry.variation ? `${entry.genre} · VARIATION` : entry.genre;
   const meta = document.createElement('div');
   meta.className = 'library-meta';
   // Each part whole, so a narrow row breaks between them, never inside one.
@@ -1420,16 +1482,20 @@ function libraryRow(entry) {
 
   const actions = document.createElement('div');
   actions.className = 'library-actions';
-  const link = libraryButton('LINK', 'Copy a link to this song', () => {
+  const link = libraryButton('LINK', `Copy a link to this ${what}`, () => {
     navigator.clipboard.writeText(linkTo(entry)).then(() => { link.textContent = 'COPIED!'; }).catch(() => { link.textContent = 'FAILED'; });
     setTimeout(() => { link.textContent = 'LINK'; }, 1600);
   });
   const keep = library.isKept(entry.link)
-    ? removeButton(() => { library.unkeep(entry.link); showKept(); showLibrary(); })
-    : libraryButton('KEEP', 'Keep this song in your library', () => { library.keep(entry); showKept(); showLibrary(); });
-  const play = libraryButton('PLAY', 'Play this song', () => {
+    ? removeButton(() => { library.unkeep(entry.link); showKept(); showLibrary(); }, what)
+    : libraryButton('KEEP', `Keep this ${what} in your library`, () => { library.keep(entry); showKept(); showLibrary(); });
+  // In LOOPS or SONGS, whichever it is.
+  const play = libraryButton('PLAY', `Play this ${what}`, () => {
     const plan = planOf(entry);
-    if (plan) goToSong(() => played(plan), play);
+    if (!plan) return;
+    const kind = plan.loop ? 'loops' : 'songs';
+    if (kind === infiniteKind) goTo(() => played(plan), play);
+    else setKind(kind, () => played(plan));
   });
   actions.append(play, link, keep);
   row.append(about, actions);
@@ -1443,26 +1509,27 @@ function showLibrary() {
     b.setAttribute('aria-pressed', String(on));
     if (b.dataset.tab === 'kept') b.textContent = library.kept.length ? `KEPT ${library.kept.length}` : 'KEPT';
   });
-  // The recent list is a queue, so a song played twice is there twice, and not always
-  // in the order it was played. Here, each once, the latest first.
+  // The heard lists are queues, so one played twice is there twice, and not always
+  // in the order it was played. Here, songs and loops together, each once, the latest first.
   const seen = new Set();
+  const heard = [...library.recent, ...library.recentLoops];
   const entries = libraryTab === 'kept' ? library.kept
-    : [...library.recent].sort((a, b) => b.at - a.at).filter(e => !seen.has(e.link) && seen.add(e.link));
+    : heard.sort((a, b) => b.at - a.at).filter(e => !seen.has(e.link) && seen.add(e.link));
   libraryList.replaceChildren(...entries.map(libraryRow));
-  libraryFoot.hidden = !canCopyLibrary || !(library.kept.length || library.recent.length);
+  libraryFoot.hidden = !canCopyLibrary || !(library.kept.length || heard.length);
   if (arrived && libraryTab === 'kept') {
     const note = document.createElement('div');
     note.className = 'library-arrived';
     const n = arrived.kept, m = arrived.recent;
     note.textContent = n || m
-      ? `FROM YOUR OTHER BROWSER: ${n} KEPT SONG${n === 1 ? '' : 'S'}${m ? ` AND ${m} RECENT` : ''}`
+      ? `FROM YOUR OTHER BROWSER: ${n} KEPT${m ? ` AND ${m} HEARD` : ''}`
       : 'FROM YOUR OTHER BROWSER: NOTHING NEW, IT WAS ALL HERE ALREADY';
     libraryList.prepend(note);
   }
   if (entries.length) return;
   const none = document.createElement('div');
   none.className = 'library-none';
-  none.textContent = libraryTab === 'kept' ? 'Press KEEP while a song plays, and it will be here.' : 'The songs you hear in SONGS will be here.';
+  none.textContent = libraryTab === 'kept' ? 'Press KEEP while a song or loop plays, and it will be here.' : 'The songs and loops you hear in SONGS and LOOPS will be here.';
   libraryList.append(none);
 }
 
@@ -1601,7 +1668,7 @@ function choose(names) {
   try { localStorage.setItem(GENRES_OFF_KEY, JSON.stringify([...genresOff])); } catch { /* private window */ }
 }
 function showGenrePicker() {
-  const on = shown.size, playing = infiniteRunning && songPlan;
+  const on = shown.size, playing = infiniteRunning && streamPlan;
   for (const [g, btn] of pickerButtons) {
     const chosen = shown.has(g.name);
     btn.classList.toggle('active', chosen);
@@ -1611,7 +1678,7 @@ function showGenrePicker() {
   genrePickerNone.disabled = on === 0;
   genrePickerFoot.textContent = on === 0 ? 'PICK ONE OR MORE. UNTIL THEN, THE LAST CHOICE PLAYS'
     : on === GENRES.length ? 'EVERY GENRE'
-    : `${on} OF ${GENRES.length} GENRES${playing ? ', FROM THE NEXT SONG' : ''}`;
+    : `${on} OF ${GENRES.length} GENRES${playing ? `, FROM THE NEXT ${infiniteKind === 'songs' ? 'SONG' : 'LOOP'}` : ''}`;
   genresBtn.querySelector('.lbl').textContent = genresOff.size ? `GENRES ${GENRES.length - genresOff.size}` : 'GENRES';
   if (!infiniteRunning) showIdle();
 }
@@ -1642,31 +1709,37 @@ moreBtn.addEventListener('click', () => showSheet(sheetShown === 'menu' ? null :
 songMenuClose.addEventListener('click', () => showSheet(null));
 libraryTabs.forEach(b => b.addEventListener('click', () => { libraryTab = b.dataset.tab; showLibrary(); }));
 
-// ERAS / SONGS. A switch while playing starts the other straight away; while
-// paused, it lets go of what was paused, and PLAY starts the other. Only
-// songs have their tools: GENRES and LIBRARY always, KEEP and MORE once there's a song.
+// LOOPS / SONGS. A switch while playing starts the other straight away (with `first`,
+// if given, as the first); while paused, it lets go of what was paused, and PLAY
+// starts the other, as does a switch while stopped with a `first`. Both have the
+// same tools: GENRES and LIBRARY always, KEEP and MORE once there's one of their own
+// to keep, and MORE LIKE THIS for a song.
 function updateKindUI() {
   showDock();
   const songs = infiniteKind === 'songs';
-  nextBtn.title = songs ? 'Next song' : 'Move on to the next era';
-  infiniteUi.classList.toggle('songs', songs);
-  songTools.hidden = !songs;
-  keepBtn.hidden = moreBtn.hidden = !songPlan;
-  if (!songs) showSheet(null);
-  else if (!songPlan && sheetShown === 'menu') showSheet(null);
+  nextBtn.title = songs ? 'Next song' : 'Next loop';
+  prevBtn.title = songs ? 'Back to the start, or the song before' : 'The loop before';
+  keepBtn.hidden = moreBtn.hidden = !streamPlan;
+  likeBtn.hidden = !songs;
+  songExportBtn.title = songs ? 'Save the whole of this song as a WAV' : 'Save this loop as a WAV: one pass, that plays straight into its own start';
+  if (!streamPlan && sheetShown === 'menu') showSheet(null);
   if (!infiniteRunning) showIdle();
 }
-function setKind(kind) {
+function setKind(kind, first = null) {
   if (kind === infiniteKind) return;
   infiniteKind = kind;
   localStorage.setItem('orrery.infinite', infiniteKind);
+  streamPlan = streamEntry = null; // KEEP and MORE are for the other kind's
+  if (paused) stopInfinite();
   updateKindUI();
-  if (!infiniteRunning) return;
-  if (paused) { stopInfinite(); return; }
+  showKept();
+  if (!infiniteRunning) {
+    if (first) { startOn = first; startInfinite(); }
+    return;
+  }
   clearPending();
   showNext(true);
-  if (infiniteKind === 'songs') startSong(played(composeInfiniteSong()));
-  else startEras();
+  startStream((first ?? (() => played(composeInfinite())))());
 }
 updateKindUI();
 showKept();
@@ -1676,14 +1749,14 @@ function enabledBassSubtypes()  { return BASS_SUBTYPES.filter(s  => manualEnable
 function enabledDrumsSubtypes() { return DRUMS_SUBTYPES.filter(s => manualEnabled[`drums:${s}`]); }
 // Bass plays outside activeVoices, ticked only while a bass is chosen.
 function soundingVoices() { return enabledBassSubtypes().length ? [bassVoice, ...activeVoices] : [...activeVoices]; }
-function manualTick() { tick({ skipBass: enabledBassSubtypes().length === 0, skipEvolve: true }); }
+function manualTick() { tick({ skipBass: enabledBassSubtypes().length === 0 }); }
 
 // Live instrument changes: swap the voices and styles, leave the rest alone.
 // In a song, the same song arranged for the new instruments.
 function applyManualVoices() {
   const plan = manualPlan();
   if (song.current) rearrangeSong(plan);
-  else applyPlan({ state: {}, bassStyle: plan.bassStyle, drumStyle: plan.drumStyle, voices: plan.voices });
+  else setPlanVoices(plan);
 }
 
 // A plan from a feel and a set of instrument keys: a genre's kit, for
@@ -1730,8 +1803,8 @@ function manualPlan(asSet = false) {
     },
     // A song picks from several the same way every time, so it plays as it
     // will export.
-    bassStyle: !bassSubs.length ? null : asSong ? bassSubs[manualSongSeed % bassSubs.length] : pick(bassSubs),
-    drumStyle: !drumSubs.length ? null : asSong ? drumSubs[manualSongSeed % drumSubs.length] : pick(drumSubs),
+    bassStyle: !bassSubs.length ? null : bassSubs[(asSong ? manualSongSeed : manualLoopSeed) % bassSubs.length],
+    drumStyle: !drumSubs.length ? null : drumSubs[(asSong ? manualSongSeed : manualLoopSeed) % drumSubs.length],
     voices: [
       ...(drumSubs.length ? ['drums'] : []),
       ...SIMPLE_VOICES.filter(({ key }) => manualEnabled[key]).map(({ voice }) => voice.name),
@@ -1740,7 +1813,7 @@ function manualPlan(asSet = false) {
       seed: manualSongSeed, length: songLength,
       ...(manualWriting === null ? {} : { writing: manualWriting }),
       ...(manualHook === null ? {} : { hook: manualHook }),
-    } } : {}),
+    } } : { loop: { seed: manualLoopSeed, length: loopLength } }),
   };
   if (asSong && !asSet) plan.song.length = Math.max(songLength, songFloor());
   return plan;
@@ -1799,8 +1872,10 @@ function exportName(plan, genre) {
   const root   = ROOT_NAMES[plan.state.rootMidi - ROOT_BASE_MIDI].replace('#', 's');
   const scale  = SCALE_LABELS[plan.state.scaleIdx].toLowerCase().replace(/\s+/g, '-');
   const prefix = genre ? genre.toLowerCase().replace(/[^a-z0-9]+/g, '-') + '_' : '';
-  const kind   = plan.song ? `_song-${plan.song.seed.toString(36)}` : '';
-  return `${prefix}${root}_${scale}_${plan.state.tempo}bpm${kind}.wav`;
+  const kind   = plan.song ? `_song-${plan.song.seed.toString(36)}`
+    : plan.loop ? `_loop-${plan.loop.seed.toString(36)}_${plan.loop.length}s` : '';
+  const tempo  = plan.loop ? tempoText(loopShape(plan).tempo) : plan.state.tempo;
+  return `${prefix}${root}_${scale}_${tempo}bpm${kind}.wav`;
 }
 
 function resetExportUI() {
@@ -1984,8 +2059,8 @@ async function resumeManual() {
 // Playing or paused, and where a song is.
 function showManualStatus() {
   if (exporting) return;
-  const p = songPosition();
-  const where = p ? `${p.label} · ${p.at} / ${p.of}` : '';
+  const p = songPosition(), l = !p && loopPosition(heardTime());
+  const where = p ? `${p.label} · ${p.at} / ${p.of}` : l ? `LOOP · ${clock(l.into)} / ${clock(l.seconds)}` : '';
   manualStatus.textContent = paused ? (where ? `PAUSED · ${where}` : 'PAUSED') : where || 'PLAYING';
 }
 
@@ -2062,8 +2137,15 @@ async function hookOf(plan) {
 // the work (the first tenth of the progress) -- so the leveller starts at the song's
 // level and the drop lands louder than its build (see songLevels in src/render.js).
 // Null if cancelled meanwhile.
+//
+// A loop is always 48 kHz, video's rate. The browser renders in blocks of 128 samples,
+// and an oscillator whose pitch another drives (FM, vibrato) comes out differently
+// depending on where in its block it starts: so every pass has to start where the
+// last one did in its block, or the FM keys and the vibratos change from pass to pass
+// and the file doesn't play into itself. A second at 48 kHz is 375 blocks exactly;
+// at 44.1 kHz it's 344.53.
 async function renderInFrame(plan, durationSec, onProgress) {
-  const sampleRate = audio.ctx?.sampleRate ?? 48000;
+  const sampleRate = plan.loop ? 48000 : audio.ctx?.sampleRate ?? 48000;
   const id = exportId;
   let share = 1;
   if (plan.song && plan.song.levelMs === undefined) {
@@ -2118,7 +2200,7 @@ function stopExport() {
 // own length, its last chord rung out.
 function exportSeconds(plan) {
   if (plan.song) return songSeconds(songFor(plan));
-  return Math.max(5, loopLength);
+  return plan.loop.length; // one pass, which plays into itself
 }
 
 function resetExportButton() {
@@ -2159,16 +2241,16 @@ manualExportBtn.addEventListener('click', async () => {
   manualStatus.textContent = done === 'saved' ? 'SAVED' : 'EXPORT FAILED';
 });
 
-// Infinite mode's songs: the whole of the song playing (or last played),
-// from its first bar, wherever it has got to.
+// Infinite mode's song or loop: the whole of the song playing (or last played), from
+// its first bar, wherever it has got to; a loop's one pass, as Edit exports it.
 songExportBtn.addEventListener('click', async () => {
   if (exporting) {
     if (exportBtn !== songExportBtn) return;
     stopExport(); songExportBtn.textContent = 'EXPORT';
     return;
   }
-  if (!songPlan || !window.OfflineAudioContext) return;
-  const plan = songPlan;
+  if (!streamPlan || !window.OfflineAudioContext) return;
+  const plan = streamPlan;
   songExportBtn.textContent = 'CANCEL 0%';
   songExportBtn.classList.add('recording');
   const done = await renderAndSave(plan, exportSeconds(plan), exportName(plan, plan.genre), songExportBtn, f => {
@@ -2194,13 +2276,17 @@ function setForm(form) {
     b.classList.toggle('active', on);
     b.setAttribute('aria-pressed', String(on));
   });
-  newSongBtn.hidden = songRow.hidden = form !== 'song';
+  manualLikeBtn.hidden = form !== 'song';
+  newSongBtn.textContent = form === 'song' ? 'NEW SONG' : 'NEW LOOP';
+  newSongBtn.title = form === 'song' ? 'Compose a different song from the same settings' : 'A different loop from the same settings';
+  loopFitRow.hidden = form === 'song';
   // min and max first, so the value isn't clamped to the other form's range.
   const asSong = form === 'song';
   lengthInput.min   = asSong ? songFloor() : 5;
   lengthInput.max   = asSong ? 360 : 300;
-  // A song by the second, so a length it drew for itself can be set again.
-  lengthInput.step  = asSong ? 1 : 5;
+  // By the second: a song's, so a length it drew for itself can be set again; a
+  // loop's, so it can be exactly as long as the picture it's for.
+  lengthInput.step  = 1;
   lengthInput.value = asSong ? songLength : loopLength;
   showLength();
 }
@@ -2224,9 +2310,13 @@ function showLength() {
   showManualKept();
   showGenre();
   const asSong = manualForm === 'song';
-  let meterName = null;
-  if (!asSong) lengthValue.textContent = `${loopLength}s`;
-  else {
+  let meterName = null, fitted = null;
+  if (!asSong) {
+    lengthValue.textContent = `${loopLength}s`;
+    fitted = loopShape(manualPlan());
+    loopFit.textContent = `${fitted.bars} BAR${fitted.bars === 1 ? '' : 'S'} AT ${tempoText(fitted.tempo)} BPM`;
+    followLoop();
+  } else {
     // A song's LENGTH goes down to the shortest this song can be, so the length set
     // is the length it comes out. A length below it (a link's, or the tempo slowed
     // since) stays as it was, and the song is as long as it must be: the floor.
@@ -2240,11 +2330,23 @@ function showLength() {
   }
   songSummary.textContent = [
     asSong ? 'SONG' : 'LOOP',
-    asSong ? lengthValue.textContent : clock(loopLength),
+    asSong ? lengthValue.textContent : `${loopLength}s`,
+    ...(fitted ? [`${fitted.bars} BARS`, `${tempoText(fitted.tempo)} BPM`] : []),
     ...(meterName ? [meterName] : []),
     state.composer >= 2 ? 'LATEST COMPOSER' : 'ORIGINAL COMPOSER',
     ...(state.rhythm === 'auto' ? [] : [`${state.rhythm.toUpperCase()} RHYTHM`]),
   ].join(' · ');
+}
+
+// A loop's tempo: whole, or to a tenth where it isn't (10 s of 7 bars is 168 BPM;
+// 7 s of 4 bars, 137.1).
+function tempoText(t) { return Math.abs(t - Math.round(t)) < 0.05 ? String(Math.round(t)) : t.toFixed(1); }
+
+// The loop playing follows Edit's controls: a change to what it is (its chords,
+// its length, a tempo that fits another number of bars) starts it again from its
+// top at the next bar line (see setLoop); anything else it plays as it goes.
+function followLoop() {
+  if (manualForm === 'loop' && manualPlaying && loop.current) setLoop(manualPlan());
 }
 
 // From the top, in the new form or with the new song: now if playing, at
@@ -2263,6 +2365,12 @@ formBtns.forEach(b => b.addEventListener('click', () => {
   replayManual();
 }));
 newSongBtn.addEventListener('click', () => {
+  if (manualForm === 'loop') {
+    manualLoopSeed = newSeed();
+    showLength();
+    replayManual();
+    return;
+  }
   latestComposer();
   manualSongSeed = newSeed();
   manualWriting = null;
@@ -2362,6 +2470,12 @@ function applyConfig(cfg) {
     // A link from before songs had lengths: the length the song drew itself.
     songLength = cfg.song.length ?? songFor(planFromConfig(cfg)).target;
   }
+  // A loop's seed and length; one from before loops repeated has neither, and is
+  // a new loop at the length set.
+  if (!cfg.song) {
+    manualLoopSeed = cfg.loop?.seed ?? newSeed();
+    if (cfg.loop?.length) loopLength = Math.max(5, Math.min(300, cfg.loop.length));
+  }
   setForm(cfg.song ? 'song' : 'loop');
 }
 
@@ -2370,7 +2484,7 @@ function applyConfig(cfg) {
 // the energy).
 function shareConfig() {
   const plan = manualPlan(true); // the LENGTH set: whoever opens it works out the floor alike
-  return encodeConfig(manualEnabled, plan.song ?? null, plan.state);
+  return encodeConfig(manualEnabled, plan.song ?? null, plan.state, plan.loop ?? null);
 }
 
 // The address bar carries a link once one is opened or SHARE is pressed. Once
@@ -2402,7 +2516,7 @@ setForm(manualForm);
 showFeel();
 
 // Opened with a library link: the library, saying what came.
-if (arrival && infiniteKind === 'songs') { libraryTab = 'kept'; setLibraryOpen(true); }
+if (arrival) { libraryTab = 'kept'; setLibraryOpen(true); }
 
 // Restore config from URL hash (after all UI is wired)
 const _hashMatch = location.hash.match(/[#&]c=([A-Za-z0-9\-_]+)/);

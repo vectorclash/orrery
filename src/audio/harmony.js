@@ -84,7 +84,7 @@ const PROGRESSIONS = {
 // Song form: the main progression (A) states twice, a contrasting one (B)
 // follows, then A returns — AABA, the backbone of countless songs. Repetition
 // makes the harmony memorable; the B section keeps it from going static.
-function buildForm(scaleName) {
+export function buildForm(scaleName) {
   const options = PROGRESSIONS[scaleName];
   const a = pick(options);
   const others = options.filter(p => p !== a);
@@ -116,6 +116,12 @@ let lastBeat = 0;
 // { from, to, seg }, or null. Any new form lets go of it.
 let held = null;
 
+// A loop's length in beats, or null. In a loop no chord runs past its end, and the
+// chord after its last is its first: a pad's chord or a bass's note that took its
+// length from a progression longer than the loop would ring on through the passes
+// after it, a pass's notes piling onto the next's.
+let cycle = null;
+
 function write(tokens, atBeat) {
   held = null;
   formScale = SCALE_NAMES[state.scaleIdx];
@@ -142,6 +148,7 @@ function writtenAt(beat) {
 
 function reroll(atBeat = segStart) {
   held = null;
+  cycle = null;
   if (state.composer >= 2) {
     write(freeForm(random, state.language, SCALE_NAMES[state.scaleIdx], state.harmonyLock, state.composer), atBeat);
     return;
@@ -166,6 +173,7 @@ export const harmony = {
   // section played again is harmonised the same.
   // Composer 2's `prog` is chord tokens, and it has no `colours`: its chords say.
   setForm(prog, colours, atBeat) {
+    cycle = null;
     if (typeof prog[0] === 'string') { write(prog, atBeat); return; }
     held      = null;
     written   = null;
@@ -216,8 +224,21 @@ export const harmony = {
   // starts and how long a time round it is, in beats.
   get written() { return written && { tokens: written.tokens, at: written.at, beats: written.total * chordLen() }; },
 
+  // A loop's: its chords end at beat `beats` and start again from its first (see cycle).
+  setCycle(beats) { cycle = beats || null; },
+  // Beats from `beat` to the end of the loop's pass (Infinity outside a loop).
+  toCycleEnd(beat) { return cycle === null ? Infinity : cycle - (beat - Math.floor(beat / cycle + 1e-9) * cycle); },
+
   // The chord segment containing musical position `beat`.
   at(beat) {
+    if (cycle === null) return this.formAt(beat);
+    const base = Math.floor(beat / cycle + 1e-9) * cycle, seg = this.formAt(beat - base);
+    const last = seg.end > cycle - 1e-9;
+    return { ...seg, start: seg.start + base, end: last ? base + cycle : seg.end + base, ...(last ? { next: this.formAt(0).degree } : {}) };
+  },
+
+  // The form's own segment at `beat`, its length as written.
+  formAt(beat) {
     if (held && beat >= held.from - 1e-9 && beat < held.to - 1e-9) return held.seg;
     if (written) return writtenAt(beat);
     const len  = chordLen();
@@ -268,6 +289,8 @@ export const harmony = {
   // (see chordScale). The tones a chord offers past what it sounds, a natural ninth above
   // all, can be outside them: a Rhodes on F♯7 in B minor played G♯ against the tune's G.
   fits(pc, seg) {
+    // Composer 1's chords are degrees of the mode: the tune's notes are the mode's.
+    if (typeof seg.degree !== 'object') return currentScale().some(n => (state.rootMidi + n) % 12 === pc);
     return chordScale(seg.degree, SCALE_NAMES[state.scaleIdx]).some(n => (state.rootMidi + n) % 12 === pc);
   },
 

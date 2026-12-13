@@ -11,8 +11,8 @@ import { METERS, FOUR, METER_GENRES, METER_DRUMS, METER_CHANCE, BOLD_CHANCE, GEN
 // A song keeps what makes it itself -- key, tempo, instruments, chord
 // progressions, the hook -- and changes its arrangement from section to
 // section: who plays, how hard the drums hit, how bright and full it is. That
-// is what an intro, a verse, a chorus or a drop *is*; an era change, which
-// rerolls everything at once, sounds like a different record.
+// is what an intro, a verse, a chorus or a drop *is*; rerolling everything at
+// once sounds like a different record.
 //
 // A song is composed from a plan (see applyPlan in scheduler.js) and a seed,
 // as plain data, so the export renderer composes the same song from the same
