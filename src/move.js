@@ -11,10 +11,9 @@
 // side kept -- and takes it back out of the address bar. Each browser moves
 // its own the first time it opens the old address.
 //
-// The same carries a library from one browser to another, by hand: COPY
-// LIBRARY in the library (main.js) makes a link with its songs in it
-// (`library=`, compressed), and opening that link elsewhere merges them in
-// and opens the library, saying how many came.
+// A library link (`library=`, compressed) carries one by hand: COPY LIBRARY
+// used to make them, and syncing replaced it, but one opened now still merges
+// its songs in and opens the library, saying how many came.
 export const HOME = 'https://orrery.vectorclash.com/';
 const OLD_HOSTS = new Set(['vectorclash.com', 'www.vectorclash.com']);
 const PREFIX = 'orrery.';
@@ -40,19 +39,8 @@ function stored() {
 
 // Squeezed and unsqueezed, as a link carries a library (deflate, without its header).
 const through = async (bytes, stream) => new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(stream)).arrayBuffer());
-export const canCopyLibrary = typeof CompressionStream === 'function';
 const LIBRARY_KEYS = ['orrery.kept', 'orrery.recent', 'orrery.recentLoops'];
 const HISTORIES = ['orrery.recent', 'orrery.recentLoops'];
-
-// A link that brings this browser's library -- what's kept and what was heard, not
-// its settings, which are this device's own -- into any other.
-export async function libraryLink() {
-  const items = {};
-  for (const k of LIBRARY_KEYS) { const v = localStorage.getItem(k); if (v) items[k] = v; }
-  const packed = await through(new TextEncoder().encode(JSON.stringify(items)), new CompressionStream('deflate-raw'));
-  // To this page's own address: the live site's, or a local copy's while it's tried out.
-  return `${location.origin}${location.pathname}#library=${toBase64Url(packed)}`;
-}
 
 // What a library link brought, once merged: { kept, recent }, how many songs and
 // loops are new here, kept and heard; null if the page wasn't opened with one.

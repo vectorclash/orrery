@@ -1,4 +1,4 @@
-import { arrival, libraryLink, canCopyLibrary } from './move.js'; // first: Orrery's old address sends visitors to its new one, with their library
+import { arrival } from './move.js'; // first: Orrery's old address sends visitors to its new one, with their library
 import { state, START_DELAY, LOOKAHEAD, ROOT_BASE_MIDI, LATEST_COMPOSER, pick } from './state.js';
 import { audio, ensureAudioRunning, audioStopped, setRoom, ROOMS, heardTime } from './audio/context.js';
 import { everyTick } from './audio/ticker.js';
@@ -816,6 +816,19 @@ function showStreamInEdit() {
   const playing = settingsOf(state);
   syncManualFrom(streamPlan);
   Object.assign(state, playing);
+  editFrom(streamEntry?.link);
+}
+
+// Which link Edit's settings are: the one they were opened from, until one of them
+// changes. Written again from the settings, an older link, or one with several bass
+// styles (a song plays one), comes out different, and KEEP, the library's row and the
+// name would no longer know it. Checked against the settings, so any change at all,
+// from anywhere, makes it the settings' own link.
+let opened = null; // { link, as: the settings' link when it was opened }
+function editFrom(link) { opened = link ? { link, as: shareConfig() } : null; }
+function ownLink() {
+  const now = shareConfig();
+  return opened && opened.as === now ? opened.link : now;
 }
 
 // ── Your own ──
@@ -828,7 +841,7 @@ const ownDraft = () => library.made[0] ?? null;
 function rememberOwn() {
   ownChanged = false;
   if (currentMode !== 'manual' || !anyInstruments()) return;
-  library.madeOne({ ...entryFor(manualSong()), link: shareConfig() });
+  library.madeOne({ ...entryFor(manualSong()), link: ownLink() });
   if (view === 'library') renderLibrary();
 }
 // Back to it: whatever plays stops, it's Edit's, and it plays if the music was playing.
@@ -843,6 +856,7 @@ function backToOwn() {
   currentMode = 'manual';
   editBack.length = 0;
   applyConfig(cfg);
+  editFrom(draft.link);
   ownChanged = false;
   updatePlayEnabled();
   showSource();
@@ -939,7 +953,7 @@ function enterEdit() {
   if (currentMode === 'manual') return;
   if (infiniteRunning || infiniteStarting) { showStreamInEdit(); holdForEdit(); return; }
   const ready = playlist?.link ? planOf(playlist.entries[0]) : listEnded ? streamPlan : null;
-  if (ready) { syncManualFrom(ready); handOverToEdit(); return; }
+  if (ready) { syncManualFrom(ready); editFrom(entryFor(ready).link); handOverToEdit(); return; }
   if (ownDraft()) { backToOwn(); return; }
   if (!anyInstruments()) randomizeAll();
   handOverToEdit();
@@ -1142,7 +1156,7 @@ function linesOfSong(title, p) {
 // stream's. Not playing, a song says how long it is.
 function updateEditDisplay() {
   const plan = manualSong();
-  const title = library.find(shareConfig())?.name || plan.genre;
+  const title = library.find(ownLink())?.name || plan.genre;
   const p = manualPlaying && songPosition();
   if (p) { showNowPlaying(...linesOfSong(title, p)); return; }
   if (plan.loop) { showNowPlaying(...loopLines(plan, title, manualPlaying && loopPosition(heardTime()))); return; }
@@ -1174,6 +1188,13 @@ function sourceOnly() {
 // Everything that follows from where the music comes from: the lights, the tools,
 // what's shown.
 function showSource() {
+  // A link opened, once something else plays from the streams: it goes from the address
+  // bar, or a reload would bring it back (Edit's own is forgotten as it changes, see
+  // forgetStaleLink).
+  if (linked !== null && currentMode === 'infinite' && !playlist?.link) {
+    linked = null;
+    history.replaceState(null, '', location.pathname + location.search);
+  }
   stationBtns.forEach(b => {
     const on = currentMode === 'infinite' && !playlist && !listEnded && b.dataset.station === infiniteKind;
     b.classList.toggle('active', on);
@@ -1374,11 +1395,11 @@ const places = {        // where in each history what's playing is
 function entryFor(plan) {
   const about = { genre: plan.genre, root: plan.state.rootMidi, scale: plan.state.scaleIdx, at: Date.now() };
   if (plan.loop) {
-    return { link: linkForPlan(plan), kind: 'loop', ...about, tempo: +loopShape(plan).tempo.toFixed(1), seconds: plan.loop.length };
+    return { link: plan.link ?? linkForPlan(plan), kind: 'loop', ...about, tempo: +loopShape(plan).tempo.toFixed(1), seconds: plan.loop.length };
   }
   const s = songFor(plan);
   return {
-    link: linkForPlan(plan, s.target), kind: 'song', ...about, tempo: plan.state.tempo, seconds: Math.round(songSeconds(s)),
+    link: plan.link ?? linkForPlan(plan, s.target), kind: 'song', ...about, tempo: plan.state.tempo, seconds: Math.round(songSeconds(s)),
     ...(plan.song.writing === undefined && !plan.song.hook ? {} : { variation: true }),
   };
 }
@@ -1391,6 +1412,11 @@ function planOf(entry) {
   const plan = planFromConfig(cfg);
   plan.state.octaveShift = 0;
   plan.genre = entry.genre;
+  // It is still that entry, under the link it was kept with: written again from the
+  // plan, one from an older format or at another octave comes out different, and
+  // the library's row and KEEP would no longer know it. Not copied by a spread, so
+  // a plan made from this one (MORE LIKE THIS) gets a link of its own.
+  Object.defineProperty(plan, 'link', { value: entry.link });
   return plan;
 }
 
@@ -1404,7 +1430,12 @@ function fromHistory(i) {
 // comes back to that one, and NEXT carries on from where it was.
 function played(plan) {
   const kind = plan.loop ? 'loops' : 'songs';
-  places[kind] = library.played(entryFor(plan), places[kind] + 1);
+  const entry = entryFor(plan);
+  // HEARD, open, shows one it hasn't had yet. One it has stays where it is while you
+  // look, or playing down the list would move each one to the top as it played.
+  const fresh = view === 'library' && libraryTab === 'heard' && !entriesFor('heard').some(e => e.link === entry.link);
+  places[kind] = library.played(entry, places[kind] + 1);
+  if (fresh) queueMicrotask(() => renderLibrary());
   return plan;
 }
 
@@ -1729,7 +1760,7 @@ function showKeep(btn, kept, what = 'song') {
 }
 function showKept() {
   for (const b of [keepBtn, editKeepBtn]) {
-    if (currentMode === 'manual') showKeep(b, library.isKept(shareConfig()), manualForm);
+    if (currentMode === 'manual') showKeep(b, library.isKept(ownLink()), manualForm);
     else showKeep(b, !!streamEntry && library.isKept(streamEntry.link), infiniteKind === 'songs' ? 'song' : 'loop');
   }
 }
@@ -1745,7 +1776,7 @@ function manualSong() {
 // same, for whatever plays.
 function toggleKeep() {
   if (currentMode === 'manual') {
-    const link = shareConfig();
+    const link = ownLink();
     if (library.isKept(link)) library.unkeep(link);
     else library.keep({ ...entryFor(manualSong()), link });
   } else {
@@ -1793,13 +1824,14 @@ likeBtn.addEventListener('click', async () => {
   }
 });
 
-// SHARE: a link to what plays, as the library's LINK gives it. It opens in EDIT, as
-// every link does. Edit's goes in the address bar too, until something changes.
+// SHARE: a link to what plays, as the library's LINK gives it. It opens in LISTEN,
+// ready to play. Edit's goes in the address bar too, until something changes.
 function shareWhatPlays(btn) {
   let link;
   if (currentMode === 'manual') {
-    link = linked = shareConfig();
-    history.replaceState(null, '', `#c=${linked}`);
+    link = ownLink();
+    linked = shareConfig();
+    history.replaceState(null, '', `#c=${link}`);
   } else {
     if (!streamEntry) return;
     link = streamEntry.link;
@@ -1938,7 +1970,7 @@ function matches(entry, words) {
 // What's playing, as the library's links: a stream's, or Edit's.
 function playingLink() {
   if (currentMode === 'infinite') return infiniteRunning ? streamEntry?.link ?? null : null;
-  return manualPlaying ? shareConfig() : null;
+  return manualPlaying ? ownLink() : null;
 }
 
 function libraryRow(entry, playing) {
@@ -1976,28 +2008,9 @@ function libraryRow(entry, playing) {
   len.className = 'lib-len';
   len.textContent = lengthOf(entry);
   row.append(play, open, len);
+  sayState(row, entry.link === playing);
   return row;
 }
-
-// COPY LIBRARY: every kept and heard one as a link, for a browser that isn't signed
-// in. The link is made after the press, and Safari only lets a page write to the
-// clipboard during one, so it's handed over as a promise of the text, which Safari
-// waits for.
-const libraryCopyBtn = document.createElement('button');
-libraryCopyBtn.className = 'kind-action';
-libraryCopyBtn.textContent = 'COPY LIBRARY';
-libraryCopyBtn.title = 'Copy a link that brings all of these into another browser';
-libraryCopyBtn.addEventListener('click', () => {
-  const link = libraryLink();
-  const done = ok => {
-    libraryCopyBtn.textContent = ok ? 'COPIED!' : 'FAILED';
-    setTimeout(() => { libraryCopyBtn.textContent = 'COPY LIBRARY'; }, 1600);
-  };
-  const write = typeof ClipboardItem === 'function' && ClipboardItem.supports?.('text/plain') !== false
-    ? navigator.clipboard.write([new ClipboardItem({ 'text/plain': link.then(l => new Blob([l], { type: 'text/plain' })) })])
-    : link.then(l => navigator.clipboard.writeText(l));
-  write.then(() => done(true), err => { console.error(err); done(false); });
-});
 
 // What a library link brought (see move.js), said in the library until it's closed.
 let arrived = arrival;
@@ -2049,12 +2062,6 @@ function renderLibrary(how) {
       : `PRESS KEEP WHILE A ${libraryTab === 'songs' ? 'SONG' : 'LOOP'} PLAYS, AND IT WILL BE HERE`;
     out.push(none);
   }
-  if (canCopyLibrary && (library.kept.length || library.recent.length || library.recentLoops.length)) {
-    const foot = document.createElement('div');
-    foot.className = 'lib-foot';
-    foot.append(libraryCopyBtn);
-    out.push(foot);
-  }
   const draw = () => libList.replaceChildren(...out);
   if (how === 'still' || view !== 'library') draw();
   else if (how === 'fade') { draw(); if (moving()) libList.animate([{ opacity: 0, transform: 'translateY(8px)' }, { opacity: 1, transform: 'none' }], EASE); }
@@ -2062,6 +2069,12 @@ function renderLibrary(how) {
 }
 
 // Which row is playing, without drawing the list again (a press's progress bar is on it).
+// The row of what plays says so beside its length, playing or paused.
+function sayState(row, current) {
+  const len = row.querySelector('.lib-len');
+  if (current) len.dataset.state = startBtn.classList.contains('playing') ? 'PLAYING' : 'PAUSED';
+  else delete len.dataset.state;
+}
 function markPlaying() {
   if (view !== 'library') return;
   const playing = playingLink(), on = rowPauses();
@@ -2069,17 +2082,21 @@ function markPlaying() {
     const current = row.dataset.link === playing;
     row.classList.toggle('current', current);
     row.classList.toggle('playing', current && on);
+    sayState(row, current);
     row.querySelector('.lib-play')?.setAttribute('aria-label', `${current && on ? 'Pause' : 'Play'} ${row.querySelector('.lib-name')?.textContent ?? ''}`);
   }
 }
 // The playing row's button pauses while it plays from here (see libraryRow).
 const rowPauses = () => startBtn.classList.contains('playing') && (!!playlist || currentMode === 'manual');
 // What's playing and whether it is: the rows change with either.
-const playingMark = () => `${playingLink()}|${rowPauses()}|${!!playlist}`;
+const playingMark = () => `${playingLink()}|${rowPauses()}|${!!playlist}|${startBtn.classList.contains('playing')}`;
 
 // Into the library (see setView): the list as it is, still, since the page fades in.
 function enterLibrary() {
   clearTimeout(pageSheetGone);
+  // Your own, changed since it went in HEARD and still playing: in HEARD as it is now,
+  // so the row of what plays is there to show it.
+  if (currentMode === 'manual' && manualPlaying && ownChanged) rememberOwn();
   showLibrarySheet(null, true); // one left from the last time, still going with the page
   markedPlaying = playingMark();
   renderLibrary('still');
@@ -3337,10 +3354,11 @@ function readyLink(entry) {
   listEnded = true;
   streamPlan = plan;
   streamEntry = entry;
-  if (plan.loop) showNowPlaying(...loopLines(plan, entry.genre, null));
+  const title = library.find(entry.link)?.name || entry.genre;
+  if (plan.loop) showNowPlaying(...loopLines(plan, title, null));
   else {
     const s = songFor(plan);
-    showNowPlaying(entry.genre,
+    showNowPlaying(title,
       nameLine([`${ROOT_NAMES[plan.state.rootMidi - ROOT_BASE_MIDI]} ${SCALE_LABELS[plan.state.scaleIdx]}`, `${plan.state.tempo} BPM`, ROOMS[plan.state.room].label]),
       `SONG · ${clock(songSeconds(s))}`, nameLine(playersOf(plan)));
   }
@@ -3357,6 +3375,7 @@ if (_hashMatch) {
     readyLink(entry);
   } else if (cfg) {
     linked = shareConfig();
+    editFrom(_hashMatch[1]);
     // A link the player can't play (a loop from before loops repeated): it's Edit's, in
     // EDIT, ready to play; there from the start rather than fading in.
     currentMode = 'manual';

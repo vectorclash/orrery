@@ -1142,10 +1142,16 @@
     .lib-meta { margin-top: 5px; font-size: 11px; letter-spacing: 0.04em; color: var(--ink-3); }
     @media (hover: hover) { .lib-open:hover .lib-name { color: var(--ink-1); } }
     .lib-len { flex: none; font-size: 11px; letter-spacing: 0.06em; color: var(--ink-3); transition: color 0.2s; }
+    /* The row of what plays: its button lit, its name bright, and PLAYING or PAUSED beside its length. */
     .lib-row.current .lib-len { color: var(--line-1); }
+    .lib-len[data-state]::before { content: attr(data-state) ' · '; color: var(--ink-1); letter-spacing: 0.14em; }
+    /* On a phone the word sits over the length, so the name keeps its width. */
+    @media (max-width: 480px) {
+      .lib-len { text-align: right; }
+      .lib-len[data-state]::before { content: attr(data-state); display: block; margin-bottom: 5px; }
+    }
     .lib-note { padding: 16px 0 2px; font-size: 11px; letter-spacing: 0.12em; line-height: 1.6; color: var(--ink-1); }
     .lib-none { padding: 40px 12px; text-align: center; font-size: 11px; letter-spacing: 0.12em; line-height: 1.7; color: var(--ink-3); }
-    .lib-foot { display: flex; justify-content: center; padding: 22px 0 6px; }
     #account-heading { padding-top: 8px; }
     .lib-field { display: block; margin-top: 16px; font-size: 11px; letter-spacing: 0.16em; color: var(--ink-3); }
     .lib-field input {
