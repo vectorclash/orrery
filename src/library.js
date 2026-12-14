@@ -20,6 +20,7 @@ const KEPT_KEY    = 'orrery.kept';
 const REMOVED_KEY = 'orrery.removed';
 const RECENT_KEY  = 'orrery.recent';       // SONGS' history
 const RECENT_LOOPS_KEY = 'orrery.recentLoops'; // LOOPS'
+const MADE_KEY    = 'orrery.made';         // what you played of your own in EDIT
 const RECENT_MOST = 60;
 export const NAME_MOST = 120;
 
@@ -49,6 +50,7 @@ export const library = {
   removed: load(REMOVED_KEY), // { link, changed }: kept ones taken out
   recent:  load(RECENT_KEY),  // SONGS' history, in the order PREV and NEXT walk it
   recentLoops: load(RECENT_LOOPS_KEY), // and LOOPS'
+  made:    load(MADE_KEY),    // your own from EDIT, newest first: in HEARD, not in PREV and NEXT
 
   // The history a kind ('song' or 'loop') of entry goes in.
   history(kind) { return kind === 'loop' ? this.recentLoops : this.recent; },
@@ -70,6 +72,12 @@ export const library = {
     if (list.length > RECENT_MOST) { list.shift(); place--; }
     save(list === this.recent ? RECENT_KEY : RECENT_LOOPS_KEY, list);
     return place;
+  },
+
+  // One of your own was played in EDIT, or left behind for another: newest first, once.
+  madeOne(entry) {
+    this.made = [{ ...entry, own: true, at: Date.now() }, ...this.made.filter(e => e.link !== entry.link)].slice(0, RECENT_MOST);
+    save(MADE_KEY, this.made);
   },
 
   find(link) { return this.kept.find(e => e.link === link) ?? null; },

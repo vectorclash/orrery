@@ -342,7 +342,6 @@
        grows the row's width, and a %-transform on a box whose size is
        animating desyncs on mobile. */
     #infinite-ui {
-      --tools-h: 70px;
       position: fixed;
       bottom: calc(var(--dock-h) + 20px);
       left: 0;
@@ -351,8 +350,8 @@
       text-align: center;
       transition: opacity 0.3s ease, transform 0.3s ease, visibility 0s linear 0s;
     }
-    /* In EDIT: out the way Edit's panel goes (see #manual-ui), so switching modes
-       crossfades the two. Hidden once faded, so nothing in it can be clicked or
+    /* In LIBRARY and EDIT: out the way the pages come in (see .page), so
+       switching views crossfades them. Hidden once faded, so nothing in it can be clicked or
        tabbed to. */
     #infinite-ui.away {
       visibility: hidden;
@@ -432,8 +431,8 @@
     /* A change on its way to the speakers (see src/pending.js): lit from the
        press, with a bar along the bottom edge that fills until the change is
        heard, then a fade back once it is. */
-    #next-btn, #prev-btn, .kind-action, .header-btn, .action-btn, .bar-btn { position: relative; }
-    #next-btn.pending, #prev-btn.pending, .kind-action.pending, .header-btn.pending, .action-btn.pending, .bar-btn.pending {
+    #next-btn, #prev-btn, .kind-action, .header-btn, .bar-btn { position: relative; }
+    #next-btn.pending, #prev-btn.pending, .kind-action.pending, .header-btn.pending, .bar-btn.pending {
       color: #e0ecf6;
       border-color: #aabece;
       transition: none;
@@ -460,7 +459,6 @@
       margin: 0 auto 14px;
     }
     #stations .kind-btn { min-width: 104px; padding: 9px 18px; }
-    .sheet-open #stations { display: none; }
 
     /* What's playing, over the transport: a title, the key and tempo, where it
        has got to, and who's playing, which shows under MORE instead, its line
@@ -582,99 +580,6 @@
     .kind-action.on { color: var(--ink-1); background: var(--sel); border-color: var(--line-sel); }
 
 
-    /* ─── Infinite's sheets ────────────────────────────────────────────────── */
-    /* A sheet in the stack, just above the transport: what's under the
-       transport folds away while it's open, so the transport drops to the
-       bottom and stays in reach, with nothing behind the sheet showing
-       through. Its height is what's left between the logo and the transport.
-       MORE's sheet and the genre picker. */
-    #genre-picker, #song-menu {
-      --transport-h: calc(1.15 * clamp(18px, 5vw, 28px) + 2 * clamp(14px, 3.6vw, 20px) + 2px);
-      --ui-bottom: calc(var(--dock-h) + 20px);
-      pointer-events: all;
-      display: flex;
-      flex-direction: column;
-      margin: 0 auto 12px;
-      width: min(520px, 92vw);
-      max-height: calc(100dvh - 76px - var(--ui-bottom) - var(--transport-h) - var(--tools-h, 0px) - 12px);
-      background: var(--panel);
-      border: 1px solid var(--line-2);
-      text-align: left;
-    }
-    .sheet-open #state-line { display: none; }
-
-    /* MORE's sheet: who's playing in the song, then MORE LIKE THIS and EXPORT. */
-    #song-menu-head {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 10px;
-      padding: 12px clamp(14px, 3.5vw, 22px);
-      border-bottom: 1px solid var(--line-3);
-    }
-    #song-menu-title { color: var(--ink-1); }
-    #song-menu-players {
-      padding: 12px clamp(14px, 3.5vw, 22px);
-      border-bottom: 1px solid var(--line-3);
-      font-size: 11px;
-      letter-spacing: 0.1em;
-      line-height: 1.6;
-      color: var(--ink-3);
-    }
-    #song-menu-players:empty { display: none; }
-    #song-menu-list {
-      overflow-y: auto;
-      overscroll-behavior: contain;
-      padding: 0 clamp(14px, 3.5vw, 22px);
-    }
-    #song-menu .menu-item {
-      pointer-events: all;
-      display: flex;
-      align-items: center;
-      gap: 12px;
-      width: 100%;
-      padding: 15px 0;
-      background: transparent;
-      border: none;
-      border-bottom: 1px solid var(--line-3);
-      color: var(--ink-2);
-      font-family: inherit;
-      font-size: 12px;
-      letter-spacing: 0.2em;
-      text-align: left;
-      text-decoration: none;
-      text-transform: uppercase;
-      cursor: pointer;
-      transition: color 0.2s;
-      -webkit-tap-highlight-color: transparent;
-      touch-action: manipulation;
-    }
-    #song-menu .menu-item:last-child { border-bottom: none; }
-    #song-menu .menu-item.on { color: var(--ink-1); background: transparent; border-color: var(--line-3); }
-    #song-menu .menu-item.recording { color: #dcbcbc; border-color: var(--line-3); }
-    #song-menu .menu-item.pending { color: #e0ecf6; border-color: var(--line-3); }
-    @media (hover: hover) { #song-menu .menu-item:hover:not(:disabled) { color: var(--ink-1); } }
-    /* The genre picker: one sheet like MORE's, every genre a toggle. */
-    #genre-picker-head {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 10px;
-      padding: 12px clamp(14px, 3.5vw, 22px);
-      border-bottom: 1px solid var(--line-3);
-    }
-    .genre-picker-actions { display: flex; gap: 6px; }
-    #genre-picker-list {
-      overflow-y: auto;
-      overscroll-behavior: contain;
-      padding: 14px clamp(14px, 3.5vw, 22px);
-      flex: 0 1 auto;
-    }
-    #genre-picker-foot {
-      padding: 10px clamp(14px, 3.5vw, 22px);
-      border-top: 1px solid var(--line-3);
-      text-align: center;
-    }
     #form-row .kind-toggle, #composer-row .kind-toggle, #rhythm-row .kind-toggle { background: transparent; }
     #loop-fit { font-size: 11px; letter-spacing: 0.1em; color: var(--ink-3); }
     /* RHYTHM's five don't fit the panel at the usual padding, on a phone or in the
@@ -799,125 +704,6 @@
     }
     @media (hover: hover) { .header-btn:hover { border-color: var(--line-1); color: var(--ink-1); } }
     .header-btn:active { border-color: #aabece; color: #e0ecf6; }
-
-    /* ─── Manual panel ────────────────────────────────────────────────────── */
-    /* A sheet in three parts: its top bar, the HIDE/SHOW toggle; the
-       settings, which scroll, with RANDOMIZE ALL pinned under them; and the
-       transport, always in view, so PLAY is never scrolled away. HIDE folds
-       the settings to nothing (grid-template-rows 1fr → 0fr) and leaves the
-       bar and the transport, as Infinite mode leaves its own.
-       Positioned with bottom/left/right + auto margins rather than a
-       translate(-50%, -50%): a %-transform on a box whose size is animating
-       desyncs on mobile, and bottom-anchoring needs no centring maths for
-       short (landscape) viewports either. */
-    #manual-ui {
-      --pad: clamp(14px, 3.5vw, 24px);
-      --bottom: calc(var(--dock-h) + var(--bar-h) + 12px); /* on the player bar */
-      --top-clear: 76px; /* below the logo */
-      --open-w: min(500px, 92vw);
-      pointer-events: none;
-      display: flex;
-      flex-direction: column;
-      position: fixed;
-      left: 0;
-      right: 0;
-      bottom: var(--bottom);
-      margin: 0 auto;
-      width: var(--open-w);
-      max-height: calc(100dvh - var(--bottom) - var(--top-clear));
-      overflow: hidden;
-      background: var(--panel);
-      border: 1px solid var(--line-2);
-      text-align: left;
-      visibility: hidden;
-      opacity: 0;
-      transform: translateY(16px);
-      transition: opacity 0.3s ease, transform 0.3s ease, visibility 0s linear 0.3s;
-    }
-    #manual-ui.active {
-      visibility: visible;
-      opacity: 1;
-      transform: none;
-      pointer-events: all;
-      transition: opacity 0.3s ease, transform 0.3s ease, visibility 0s linear 0s;
-    }
-
-    #manual-ui-body {
-      display: grid;
-      grid-template-rows: 1fr;
-      flex: 0 1 auto;
-      min-height: 0;
-      transition: grid-template-rows 0.4s cubic-bezier(0.5, 0, 0.2, 1);
-    }
-    #manual-ui.collapsed #manual-ui-body { grid-template-rows: 0fr; }
-
-    /* The settings and RANDOMIZE ALL. The settings shrink and scroll when the
-       sheet is full; RANDOMIZE ALL stays put under them. */
-    #manual-ui-fold {
-      min-height: 0;
-      overflow: hidden;
-      display: flex;
-      flex-direction: column;
-      opacity: 1;
-      transition: opacity 0.25s ease 0.15s;
-    }
-    #manual-ui.collapsed #manual-ui-fold { opacity: 0; transition: opacity 0.15s ease; }
-    #manual-ui-scroll {
-      flex: 0 1 auto;
-      min-height: 0;
-      overflow-x: hidden;
-      overflow-y: auto;
-      overscroll-behavior: contain;
-      padding: 12px var(--pad) 0;
-      -webkit-overflow-scrolling: touch;
-      scrollbar-width: thin;
-      scrollbar-color: var(--line-2) transparent;
-    }
-    #manual-ui-scroll::-webkit-scrollbar { width: 3px; }
-    #manual-ui-scroll::-webkit-scrollbar-thumb { background: var(--line-2); }
-    #randomize-wrap {
-      flex: none;
-      display: flex;
-      gap: 8px;
-      padding: 14px var(--pad);
-      border-top: 1px solid var(--line-3);
-    }
-
-    /* Short viewports (landscape phones): sit closer to the bottom edge. */
-    @media (max-height: 480px) {
-      #manual-ui {
-        --bottom: calc(var(--dock-h) + var(--bar-h) + 8px);
-        --top-clear: 64px;
-      }
-    }
-
-    /* Wide viewports: dock top-right at full height instead, and fold up
-       into that corner. Starts below the centred mode tabs unless the
-       viewport is wide enough for both side by side (below). */
-    @media (min-aspect-ratio: 5/4) and (min-width: 760px) {
-      #manual-ui {
-        --open-w: min(440px, 46vw);
-        --edge: 20px;
-        top: var(--top-clear);
-        right: calc(var(--edge) + env(safe-area-inset-right, 0px));
-        bottom: auto;
-        left: auto;
-        margin: 0;
-        max-height: calc(100dvh - var(--top-clear) - var(--dock-h) - var(--bar-h) - 12px);
-        transform: translateX(16px);
-      }
-      #manual-ui.active { transform: none; }
-    }
-    @media (min-aspect-ratio: 5/4) and (min-width: 760px) and (max-height: 480px) {
-      #manual-ui { --edge: 12px; max-height: calc(100dvh - var(--top-clear) - var(--edge)); }
-    }
-    /* Wide enough that the dock and the bar, centred and 560 px wide, end before
-       the panel begins: half the screen and 280 px, clear of 440 px and its edge. */
-    @media (min-aspect-ratio: 5/4) and (min-width: 1520px) {
-      #manual-ui { max-height: calc(100dvh - var(--top-clear) - var(--edge)); }
-    }
-    /* It stays below the top row: the YouTube link has the top-right corner.
-       And it ends above the dock, which it would cover on most laptops. */
 
     /* control rows */
     .ctrl-row {
@@ -1060,28 +846,6 @@
     }
     .inst-toggle:has(input:focus-visible) { outline: 2px solid var(--line-1); outline-offset: 2px; }
 
-    /* action buttons */
-    .action-btn {
-      flex: 1;
-      background: transparent;
-      border: 1px solid var(--line-2);
-      color: var(--ink-2);
-      font-family: inherit;
-      font-size: 12px;
-      padding: 12px 6px;
-      cursor: pointer;
-      letter-spacing: 0.14em;
-      text-transform: uppercase;
-      transition: border-color 0.2s, color 0.2s;
-      -webkit-tap-highlight-color: transparent;
-      touch-action: manipulation;
-    }
-    @media (hover: hover) { .action-btn:hover:not(:disabled) { border-color: var(--line-1); color: var(--ink-1); } }
-    .action-btn:active:not(:disabled) { border-color: #aabece; color: #e0ecf6; }
-    .action-btn.playing { border-color: var(--line-1); color: var(--ink-1); }
-    .action-btn.recording { border-color: #8a6a6a; color: #dcbcbc; cursor: default; }
-    .action-btn:disabled { opacity: 0.45; cursor: not-allowed; }
-
     /* genre groups */
     .genre-groups {
       display: flex;
@@ -1114,90 +878,196 @@
     #manual-scale { flex: 1; }
     #manual-room  { flex: 1; }
 
-    /* The sheet's top bar: HIDE folds the settings away, SHOW brings them
-       back. The label crossfades in place. */
-    #panel-hide-btn {
-      display: grid;
-      flex-shrink: 0;
-      width: 100%;
-      background: rgba(255, 255, 255, 0.025);
-      border: none;
-      border-bottom: 1px solid var(--line-3);
-      color: var(--ink-3);
-      font-family: inherit;
-      font-size: 11px;
-      padding: 11px 0;
-      cursor: pointer;
-      letter-spacing: 0.24em;
-      text-transform: uppercase;
-      transition: color 0.15s;
-      -webkit-tap-highlight-color: transparent;
-      touch-action: manipulation;
-    }
-    @media (hover: hover) { #panel-hide-btn:hover { color: var(--ink-1); } }
-    #panel-hide-btn > span {
-      grid-area: 1 / 1;
-      transition: opacity 0.25s ease;
-    }
-    #panel-hide-btn .lbl-show { opacity: 0; }
-    #manual-ui.collapsed #panel-hide-btn { color: var(--ink-2); }
-    #manual-ui.collapsed #panel-hide-btn .lbl-hide { opacity: 0; }
-    #manual-ui.collapsed #panel-hide-btn .lbl-show { opacity: 1; }
-
     /* ─── Narrow screens: layout ────────────────────────────────────────────── */
     @media (max-width: 600px) {
-      #manual-ui {
-        --open-w: calc(100vw - 20px);
-        --bottom: calc(var(--dock-h) + var(--bar-h) + 10px);
-        --pad: 14px;
-      }
       #infinite-ui { bottom: calc(var(--dock-h) + 16px); }
-      #genre-picker, #song-menu { --ui-bottom: calc(var(--dock-h) + 16px); }
       .ctrl-row { gap: 10px; }
     }
 
-    /* ─── The library ─────────────────────────────────────────────────────── */
-    /* LIBRARY in the dock: a page over the scene, the logo and the dock left
-       on top of it. Kept songs and loops each a tab, and what was heard; a row
-       plays with its button and opens a sheet with the rest. The player bar
-       under it is whatever plays. One column, centred on a wide
-       screen. It comes and goes as the modes do (see #infinite-ui): a fade, its
-       column rising 16 px on the way in and sinking on the way out, and hidden
-       once faded, so nothing in it can be clicked or tabbed to. */
-    #library-page {
+    /* ─── Pages: LIBRARY and EDIT ─────────────────────────────────────────── */
+    /* A page over the scene, the logo and the dock left on top of it, and the
+       player bar at its foot: whatever plays goes on under it. One column: a
+       heading, what stays put under it (the library's search and tabs, Edit's
+       NEW and RANDOMIZE ALL), and the rest scrolling. On a wide screen the
+       column is centred on the dock and as wide as it, so its edges are the
+       dock's and the bar's; on a phone held sideways it takes the space beside
+       the dock. A page comes and goes as LISTEN does (see #infinite-ui): a
+       fade, its column rising 16 px on the way in and sinking on the way out,
+       and hidden once faded, so nothing in it can be clicked or tabbed to. */
+    .page {
       pointer-events: all;
       position: fixed;
       inset: 0;
       z-index: 1;
-      background: rgba(5, 7, 12, 0.94);
+      background: rgba(5, 7, 12, 0.85);
       text-align: left;
       visibility: hidden;
       opacity: 0;
       transition: opacity 0.3s ease, visibility 0s linear 0.3s;
     }
-    #library-page.shown {
+    .page.shown {
       visibility: visible;
       opacity: 1;
       transition: opacity 0.3s ease, visibility 0s linear 0s;
     }
-    #lib-inner {
+    .page-inner {
+      --side: calc(20px + env(safe-area-inset-left, 0px));
       position: absolute;
       top: 0;
       bottom: calc(var(--dock-h) + var(--bar-h));
       left: 0;
       right: 0;
-      max-width: 640px;
       margin: 0 auto;
       display: flex;
       flex-direction: column;
-      padding: 76px calc(20px + env(safe-area-inset-right, 0px)) 0 calc(20px + env(safe-area-inset-left, 0px));
+      padding: 76px calc(20px + env(safe-area-inset-right, 0px)) 0 var(--side);
       transform: translateY(16px);
       transition: transform 0.3s ease;
     }
-    #library-page.shown #lib-inner { transform: none; }
-    @media (min-width: 760px) { #lib-inner { bottom: calc(var(--dock-h) + var(--bar-h) + 8px); padding-top: 84px; } }
-    #lib-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
-    #lib-title { margin: 0; font-weight: normal; font-size: 20px; letter-spacing: 0.3em; color: var(--ink-1); }
+    .page.shown .page-inner { transform: none; }
+    .page-head { flex: none; display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 30px; }
+    .page-title { margin: 0; font-weight: normal; font-size: 20px; letter-spacing: 0.3em; color: var(--ink-1); }
+    /* What scrolls runs out to the page's edges, so its scrollbar is there and a
+       finger anywhere across the column moves it. */
+    .page-scroll {
+      position: relative;
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      margin: 0 -20px;
+      padding: 0 20px 16px;
+      -webkit-overflow-scrolling: touch;
+      scrollbar-width: thin;
+      scrollbar-color: var(--line-2) transparent;
+    }
+    .page-scroll::-webkit-scrollbar { width: 3px; }
+    .page-scroll::-webkit-scrollbar-thumb { background: var(--line-2); }
+    .page-head-tools { display: flex; align-items: center; gap: 8px; min-width: 0; }
+    /* A row of equal buttons, as the library's tabs are. */
+    .page-actions { flex: none; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 14px; }
+    .page-actions.three { grid-template-columns: repeat(3, minmax(0, 1fr)); margin-top: 8px; }
+    .page-actions .kind-action { padding: 11px 0; }
+    @media (min-width: 760px) {
+      .page-inner { bottom: calc(var(--dock-h) + var(--bar-h) + 8px); max-width: 600px; padding-top: 84px; }
+    }
+    /* Phones held sideways: beside the dock and its bar, the full height. */
+    @media (min-width: 760px) and (max-height: 480px) {
+      .page-inner {
+        top: 0;
+        bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+        left: calc(380px + env(safe-area-inset-left, 0px));
+        right: 0;
+        max-width: none;
+        margin: 0;
+        padding: 20px calc(20px + env(safe-area-inset-right, 0px)) 0 0;
+      }
+      /* The heading's row shares the top with the YouTube link. */
+      .page-head { margin-right: 150px; }
+    }
+
+    /* ─── Sheets ──────────────────────────────────────────────────────────── */
+    /* Everything opened over a view: LISTEN's GENRES and MORE, the library's
+       entry and account. One at a time, rising from what it stands on (the dock,
+       or the player bar on a page) over a scrim that dims the rest; pressing the
+       scrim, CLOSE or Escape puts it away. A heading with a line under it and
+       CLOSE beside it, then its own content, then its actions, two to a row.
+       It moves as the pages do: rising 16 px as it fades in, sinking as it
+       fades out, the scrim fading with it (main.js). On a wide screen it is
+       the dock's width, over it. */
+    .scrim { position: fixed; inset: 0; z-index: 1; background: rgba(0, 0, 0, 0.55); }
+    .sheet {
+      --on: var(--dock-h);
+      pointer-events: all;
+      position: fixed;
+      z-index: 1;
+      left: 0;
+      right: 0;
+      bottom: var(--on);
+      max-height: calc(100dvh - var(--on) - 64px);
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      box-sizing: border-box;
+      padding: 18px calc(20px + env(safe-area-inset-right, 0px)) 22px calc(20px + env(safe-area-inset-left, 0px));
+      background: #05070c;
+      border-top: 1px solid var(--line-2);
+      text-align: left;
+    }
+    .page .sheet { --on: calc(var(--dock-h) + var(--bar-h)); }
+    .sheet > * { flex: none; }
+    @media (min-width: 760px) {
+      .sheet { --on: calc(var(--dock-h) + 8px); width: 560px; border: 1px solid var(--line-2); }
+      .page .sheet { --on: calc(var(--dock-h) + var(--bar-h) + 8px); }
+    }
+    @media (min-width: 760px) and (max-height: 480px) {
+      .sheet, .page .sheet {
+        --on: calc(10px + env(safe-area-inset-bottom, 0px));
+        left: calc(380px + env(safe-area-inset-left, 0px));
+        right: calc(20px + env(safe-area-inset-right, 0px));
+        width: auto;
+        max-height: calc(100dvh - var(--on) - 20px);
+        margin: 0;
+      }
+    }
+    .sheet-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+    .sheet-about { min-width: 0; }
+    .sheet-title { font-size: 14px; letter-spacing: 0.14em; line-height: 1.4; color: var(--ink-1); overflow-wrap: anywhere; }
+    .sheet-meta { margin-top: 6px; font-size: 11px; letter-spacing: 0.04em; line-height: 1.6; color: var(--ink-3); }
+    .sheet-meta:empty { display: none; }
+    .sheet-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 16px; }
+    .sheet-actions .kind-action, .lib-wide { padding: 13px 0; }
+    /* The genre picker's chips scroll between its heading and ALL / NONE. */
+    #genre-picker-list { flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; margin: 16px -20px 0; padding: 0 20px; }
+    /* LISTEN's: the export's progress, in the button. */
+    #song-export-btn.recording { color: #dcbcbc; }
+
+    /* ─── EDIT ────────────────────────────────────────────────────────────── */
+    /* HIDE, beside the heading, folds the settings away to watch the scene with
+       the music still in the bar: they sink and fade as a sheet does, the page's
+       shade lifts, and the heading and SHOW stay, over the scene. SHOW brings
+       them back. The label crossfades in place. */
+    #manual-ui { transition: opacity 0.3s ease, visibility 0s linear 0.3s, background 0.3s ease; }
+    #manual-ui.shown { transition: opacity 0.3s ease, visibility 0s linear 0s, background 0.3s ease; }
+    #manual-ui.collapsed { background: transparent; pointer-events: none; }
+    #manual-ui.collapsed .page-head { pointer-events: all; }
+    #manual-ui .page-title { transition: text-shadow 0.3s ease; }
+    #manual-ui.collapsed .page-title { text-shadow: var(--halo); }
+    #manual-ui-fold {
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      transition: opacity 0.3s ease, transform 0.3s ease, visibility 0s linear 0s;
+    }
+    #manual-ui.collapsed #manual-ui-fold {
+      visibility: hidden;
+      opacity: 0;
+      transform: translateY(16px);
+      transition: opacity 0.3s ease, transform 0.3s ease, visibility 0s linear 0.3s;
+    }
+    #panel-hide-btn { display: inline-grid; min-width: 76px; }
+    /* EDIT's KEEP, lit once kept, and the export counting up as it renders. */
+    #edit-keep-btn.on { color: var(--ink-1); background: var(--sel); border-color: var(--line-sel); }
+    #edit-export-btn.recording { color: #dcbcbc; border-color: #8a6a6a; }
+    /* While EDIT shows something else playing: the way back to what you made. */
+    #own-back-btn { flex: none; margin-top: 8px; padding: 11px 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    #panel-hide-btn > span { grid-area: 1 / 1; transition: opacity 0.25s ease; }
+    #panel-hide-btn .lbl-show { opacity: 0; }
+    #manual-ui.collapsed #panel-hide-btn .lbl-hide { opacity: 0; }
+    #manual-ui.collapsed #panel-hide-btn .lbl-show { opacity: 1; }
+
+    /* Below the pinned row as the library's list is below its tabs. */
+    #manual-ui-body { padding-top: 18px; }
+
+    /* ─── The library ─────────────────────────────────────────────────────── */
+    /* LIBRARY in the dock: kept songs and loops each a tab, and what was heard;
+       a row plays with its button and opens a sheet with the rest. */
+    #lib-repeat { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+    #lib-repeat svg { width: 16px; height: 16px; flex: none; }
+    @media (max-width: 420px) { #lib-repeat .lbl { display: none; } #lib-repeat.on .lbl { display: inline; } }
     #account-btn { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
     #account-btn .dot { color: var(--line-1); transition: color 0.2s; }
     #account-btn.off .dot { color: #8a6a6a; }
@@ -1230,14 +1100,6 @@
     #lib-search input::placeholder { color: var(--ink-3); opacity: 1; font-size: 12px; }
     #lib-tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin-top: 10px; background: transparent; }
     #lib-tabs .kind-btn { padding: 11px 0; }
-    #lib-list {
-      position: relative;
-      flex: 1;
-      overflow-y: auto;
-      overscroll-behavior: contain;
-      margin: 0 -20px;
-      padding: 0 20px 16px;
-    }
     .lib-group { padding: 18px 0 4px; font-size: 11px; letter-spacing: 0.2em; color: var(--line-1); }
     .lib-row { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line-3); }
     .lib-play {
@@ -1254,7 +1116,10 @@
       -webkit-tap-highlight-color: transparent;
       touch-action: manipulation;
     }
-    .lib-play svg { width: 14px; height: 14px; }
+    .lib-play svg { grid-area: 1 / 1; width: 14px; height: 14px; }
+    /* The row playing: its button pauses it, as a player's does. */
+    .lib-play .i-pause, .lib-row.playing .lib-play .i-play { display: none; }
+    .lib-row.playing .lib-play .i-pause { display: block; }
     @media (hover: hover) { .lib-play:hover { border-color: var(--line-1); color: var(--ink-1); } }
     .lib-row.current .lib-play { background: var(--sel); border-color: var(--line-sel); color: var(--ink-1); }
     .lib-open {
@@ -1281,31 +1146,7 @@
     .lib-note { padding: 16px 0 2px; font-size: 11px; letter-spacing: 0.12em; line-height: 1.6; color: var(--ink-1); }
     .lib-none { padding: 40px 12px; text-align: center; font-size: 11px; letter-spacing: 0.12em; line-height: 1.7; color: var(--ink-3); }
     .lib-foot { display: flex; justify-content: center; padding: 22px 0 6px; }
-    #lib-scrim { position: absolute; inset: 0; z-index: 1; background: rgba(0, 0, 0, 0.55); }
-    .lib-sheet {
-      position: absolute;
-      z-index: 2;
-      left: 0;
-      right: 0;
-      bottom: calc(var(--dock-h) + var(--bar-h));
-      max-width: 640px;
-      max-height: calc(100% - var(--dock-h) - var(--bar-h) - 64px);
-      margin: 0 auto;
-      overflow-y: auto;
-      overscroll-behavior: contain;
-      box-sizing: border-box;
-      padding: 18px calc(20px + env(safe-area-inset-right, 0px)) 22px calc(20px + env(safe-area-inset-left, 0px));
-      background: #05070c;
-      border-top: 1px solid var(--line-2);
-    }
-    @media (min-width: 760px) {
-      .lib-sheet { bottom: calc(var(--dock-h) + var(--bar-h) + 8px); border: 1px solid var(--line-2); }
-    }
-    .lib-sheet-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
-    .lib-sheet-about { min-width: 0; }
-    #detail-title { font-size: 14px; letter-spacing: 0.14em; line-height: 1.4; color: var(--ink-1); overflow-wrap: anywhere; }
-    #detail-meta { margin-top: 6px; font-size: 11px; letter-spacing: 0.04em; line-height: 1.6; color: var(--ink-3); }
-    #account-heading { font-size: 12px; letter-spacing: 0.24em; color: var(--ink-1); padding-top: 8px; }
+    #account-heading { padding-top: 8px; }
     .lib-field { display: block; margin-top: 16px; font-size: 11px; letter-spacing: 0.16em; color: var(--ink-3); }
     .lib-field input {
       display: block;
@@ -1326,8 +1167,6 @@
     .lib-field input { transition: border-color 0.2s; }
     .lib-field input::placeholder { color: var(--ink-3); opacity: 1; font-size: 12px; letter-spacing: 0.12em; }
     .lib-field input.code { height: 52px; text-align: center; font-size: 24px; letter-spacing: 0.4em; }
-    #detail-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 16px; }
-    #detail-actions .kind-action, .lib-wide { padding: 13px 0; }
     .lib-wide { display: block; width: 100%; margin-top: 12px; }
     .lib-text { margin: 14px 0 0; font-size: 12px; line-height: 1.65; color: var(--ink-2); }
     .lib-small { margin: 14px 0 0; font-size: 11px; line-height: 1.6; color: var(--ink-3); }
@@ -1376,8 +1215,6 @@
       .kind-btn, .kind-action { font-size: 12px; padding: 10px 14px; letter-spacing: 0.1em; }
       .ctrl-select { font-size: 12px; padding: 8px 6px; }
 
-      .action-btn { font-size: 13px; padding: 14px 4px; letter-spacing: 0.08em; }
-      #panel-hide-btn { font-size: 12px; padding: 13px 0; }
 
       /* thumbs that a thumb (the finger kind) can find */
       .feel-slider::-webkit-slider-thumb { width: 30px; height: 30px; margin-top: -13px; }
@@ -1394,13 +1231,6 @@
       #start-btn { font-size: 16px; padding: 10px 40px; }
       #next-btn, #prev-btn { font-size: 12px; }
       #state-line { line-height: 1.5; margin-bottom: 8px; }
-      #genre-picker, #song-menu { --ui-bottom: calc(var(--dock-h) + 8px); --transport-h: calc(16px * 1.15 + 22px); margin-bottom: 8px; }
-
-      /* The sheet's bars and buttons tighter, so the settings get the height. */
-      #panel-hide-btn { padding: 8px 0; }
-      #manual-ui-scroll { padding-top: 4px; }
-      #randomize-wrap { padding-top: 8px; padding-bottom: 8px; }
-      .action-btn { padding-top: 9px; padding-bottom: 9px; }
       #stations { margin-bottom: 8px; }
     }
 
@@ -1408,8 +1238,8 @@
        sheets and the library's lists check it in main.js), and the bar's progress
        steps rather than sliding. */
     @media (prefers-reduced-motion: reduce) {
-      #infinite-ui, #infinite-ui.away, #manual-ui, #manual-ui.active,
-      #library-page, #library-page.shown, #lib-inner,
+      #infinite-ui, #infinite-ui.away,
+      .page, .page.shown, .page-inner, #manual-ui, #manual-ui.shown, #manual-ui-fold, #manual-ui.collapsed #manual-ui-fold,
       #player-bar, #player-bar.shown, #bar-progress { transition: none; }
     }
   </style>
@@ -1433,31 +1263,6 @@
 
     <!-- Infinite mode -->
     <div id="infinite-ui">
-      <div id="genre-picker" role="dialog" aria-label="Genres LOOPS and SONGS play" hidden>
-        <div id="genre-picker-head">
-          <span class="group-label">GENRES</span>
-          <div class="genre-picker-actions">
-            <button id="genre-picker-all" class="kind-action" title="Every genre">ALL</button>
-            <button id="genre-picker-none" class="kind-action" title="Clear the list, to pick just the ones you want">NONE</button>
-            <button id="genre-picker-close" class="kind-action">CLOSE</button>
-          </div>
-        </div>
-        <div id="genre-picker-list" class="genre-row"></div>
-        <div id="genre-picker-foot" class="group-label"></div>
-      </div>
-      <div id="song-menu" role="dialog" aria-label="More" hidden>
-        <div id="song-menu-head">
-          <span class="group-label" id="song-menu-title"></span>
-          <button id="song-menu-close" class="kind-action">CLOSE</button>
-        </div>
-        <div id="song-menu-players"></div>
-        <div id="song-menu-list">
-          <button id="like-btn" class="kind-action menu-item" title="The same hook, with new instruments">MORE LIKE THIS</button>
-          <button id="song-share-btn" class="kind-action menu-item" title="Copy a link to what is playing">SHARE</button>
-          <button id="song-export-btn" class="kind-action menu-item" title="Save it as a WAV">EXPORT</button>
-          <button id="song-edit-btn" class="kind-action menu-item" title="Its settings, to change it">OPEN IN EDIT</button>
-        </div>
-      </div>
       <div id="stations">
         <div class="kind-toggle" role="group" aria-label="Play new ones">
           <button class="kind-btn station-btn" data-station="songs" aria-pressed="false" title="One new song after another: intro, verses and choruses or builds and drops, outro">SONGS</button>
@@ -1496,15 +1301,53 @@
       </div>
     </div>
 
-    <!-- Manual mode -->
-    <div id="manual-ui">
-      <button id="panel-hide-btn" aria-expanded="true" aria-controls="manual-ui-body">
-        <span class="lbl-hide">HIDE</span><span class="lbl-show">SHOW</span>
-      </button>
+    <!-- LISTEN's sheets, over the scene, the dock left on top -->
+    <div id="listen-scrim" class="scrim" hidden></div>
+    <div id="genre-picker" class="sheet" role="dialog" aria-labelledby="genre-picker-title" hidden>
+      <div class="sheet-head">
+        <div class="sheet-about"><div class="sheet-title" id="genre-picker-title">GENRES</div><div class="sheet-meta" id="genre-picker-foot"></div></div>
+        <button id="genre-picker-close" class="kind-action">CLOSE</button>
+      </div>
+      <div id="genre-picker-list" class="genre-row"></div>
+      <div class="sheet-actions">
+        <button id="genre-picker-all" class="kind-action" title="Every genre">ALL</button>
+        <button id="genre-picker-none" class="kind-action" title="Clear the list, to pick just the ones you want">NONE</button>
+      </div>
+    </div>
+    <div id="song-menu" class="sheet" role="dialog" aria-labelledby="song-menu-title" hidden>
+      <div class="sheet-head">
+        <div class="sheet-about"><div class="sheet-title" id="song-menu-title"></div><div class="sheet-meta" id="song-menu-players"></div></div>
+        <button id="song-menu-close" class="kind-action">CLOSE</button>
+      </div>
+      <div class="sheet-actions">
+        <button id="like-btn" class="kind-action" title="The same hook, with new instruments">MORE LIKE THIS</button>
+        <button id="song-share-btn" class="kind-action" title="Copy a link to what is playing">SHARE</button>
+        <button id="song-export-btn" class="kind-action" title="Save it as a WAV">EXPORT</button>
+        <button id="song-edit-btn" class="kind-action" title="Its settings, to change it">OPEN IN EDIT</button>
+      </div>
+    </div>
 
-      <div id="manual-ui-body">
+    <!-- EDIT: a page of its own over the scene, as the library is -->
+    <section id="manual-ui" class="page" aria-label="Edit">
+      <div class="page-inner">
+      <div class="page-head">
+        <h2 class="page-title">EDIT</h2>
+        <button id="panel-hide-btn" class="kind-action" aria-expanded="true" aria-controls="manual-ui-fold" title="Fold the settings away, to watch the scene with the music still in the bar">
+          <span class="lbl-hide">HIDE</span><span class="lbl-show">SHOW</span>
+        </button>
+      </div>
       <div id="manual-ui-fold">
-      <div id="manual-ui-scroll">
+      <div id="randomize-wrap" class="page-actions">
+        <button class="kind-action" id="new-song-btn" title="Compose a different song from the same settings">NEW SONG</button>
+        <button class="kind-action" id="randomize-all-btn" title="A new genre, feel and instruments: in SONG form, a new song">RANDOMIZE ALL</button>
+      </div>
+      <div id="edit-tools" class="page-actions three">
+        <button class="kind-action" id="edit-keep-btn" aria-pressed="false">KEEP</button>
+        <button class="kind-action" id="edit-share-btn" title="Copy a link to what is playing">SHARE</button>
+        <button class="kind-action" id="edit-export-btn" title="Save it as a WAV">EXPORT</button>
+      </div>
+      <button class="kind-action" id="own-back-btn" title="Back to what you made, as you left it" hidden></button>
+      <div id="manual-ui-body" class="page-scroll">
       <!-- Genre presets -->
       <div class="collapsible-section collapsed" id="section-genre">
         <div class="section-header">
@@ -1657,21 +1500,22 @@
         </div></div>
       </div>
       </div>
-
-      <div id="randomize-wrap">
-        <button class="action-btn" id="new-song-btn" title="Compose a different song from the same settings">NEW SONG</button>
-        <button class="action-btn" id="randomize-all-btn" title="A new genre, feel and instruments: in SONG form, a new song">RANDOMIZE ALL</button>
       </div>
       </div>
-      </div>
-    </div>
+    </section>
 
     <!-- The library: a page of its own over the scene, whatever plays going on under it -->
-    <section id="library-page" aria-label="Library">
-      <div id="lib-inner">
-        <div id="lib-head">
-          <h2 id="lib-title">LIBRARY</h2>
-          <button id="account-btn" class="kind-action" hidden></button>
+    <section id="library-page" class="page" aria-label="Library">
+      <div id="lib-inner" class="page-inner">
+        <div id="lib-head" class="page-head">
+          <h2 id="lib-title" class="page-title">LIBRARY</h2>
+          <div class="page-head-tools">
+            <button id="lib-repeat" class="kind-action" title="Repeat: off, this one, or the whole list">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 11.5V10a3 3 0 0 1 3-3h11"/><path d="M15.5 4l3 3-3 3"/><path d="M19.5 12.5V14a3 3 0 0 1-3 3h-11"/><path d="M8.5 20l-3-3 3-3"/></svg>
+              <span class="lbl">REPEAT</span>
+            </button>
+            <button id="account-btn" class="kind-action" hidden></button>
+          </div>
         </div>
         <label id="lib-search">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>
@@ -1682,27 +1526,27 @@
           <button class="kind-btn" data-tab="loops">LOOPS</button>
           <button class="kind-btn" data-tab="heard">HEARD</button>
         </div>
-        <div id="lib-list"></div>
+        <div id="lib-list" class="page-scroll"></div>
       </div>
-      <div id="lib-scrim" hidden></div>
-      <div id="lib-detail" class="lib-sheet" role="dialog" aria-labelledby="detail-title" hidden>
-        <div class="lib-sheet-head">
-          <div class="lib-sheet-about"><div id="detail-title"></div><div id="detail-meta"></div></div>
+      <div id="lib-scrim" class="scrim" hidden></div>
+      <div id="lib-detail" class="sheet" role="dialog" aria-labelledby="detail-title" hidden>
+        <div class="sheet-head">
+          <div class="sheet-about"><div class="sheet-title" id="detail-title"></div><div class="sheet-meta" id="detail-meta"></div></div>
           <button id="detail-close" class="kind-action">CLOSE</button>
         </div>
         <label class="lib-field" id="detail-name-row">NAME
           <input id="detail-name" maxlength="120" placeholder="GIVE IT A NAME" autocomplete="off" spellcheck="false" enterkeyhint="done">
         </label>
-        <div id="detail-actions">
+        <div id="detail-actions" class="sheet-actions">
           <button id="detail-play" class="kind-action on">PLAY</button>
           <button id="detail-edit" class="kind-action" title="Open it in EDIT, to change it, export it or share it">OPEN IN EDIT</button>
           <button id="detail-link" class="kind-action">COPY LINK</button>
           <button id="detail-keep" class="kind-action">REMOVE</button>
         </div>
       </div>
-      <div id="account" class="lib-sheet" role="dialog" aria-labelledby="account-heading" hidden>
-        <div class="lib-sheet-head">
-          <span id="account-heading"></span>
+      <div id="account" class="sheet" role="dialog" aria-labelledby="account-heading" hidden>
+        <div class="sheet-head">
+          <span class="sheet-title" id="account-heading"></span>
           <button id="account-close" class="kind-action">CLOSE</button>
         </div>
         <div id="account-body"></div>
