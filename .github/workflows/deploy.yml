@@ -5,6 +5,13 @@ on:
     branches:
       - main
 
+# One deploy at a time: back-to-back pushes queue rather than open SSH connections at
+# Hostinger together (the same account's connection-rate protection once failed a
+# chromaforge.app deploy that way). cancel-in-progress: false runs the second after the first.
+concurrency:
+  group: deploy-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   deploy:
     runs-on: ubuntu-latest
@@ -26,27 +33,46 @@ jobs:
       - name: Build
         run: npm run build
 
-      - name: Deploy to Hostinger via FTP
-        id: deploy
-        uses: SamKirkland/FTP-Deploy-Action@v4.3.5
-        continue-on-error: true
-        with:
-          server: ${{ secrets.FTP_HOST }}
-          username: ${{ secrets.FTP_USER }}
-          password: ${{ secrets.FTP_PASSWORD }}
-          local-dir: ./dist/
-          server-dir: ${{ secrets.FTP_PATH }}
-          protocol: ftps
-          timeout: 60000
+      # rsync over SSH, as vectorclash-site deploys to the same Hostinger account (FTP's
+      # control connection timed out on about one deploy in ten). The host key pinned below
+      # is that server's ed25519 key, as vectorclash-site pins it. The folder is the one the
+      # subdomain orrery.vectorclash.com serves, and the old address vectorclash.com/orrery/
+      # too (see src/move.js). Host, port, user and path are account facts; only the key is a
+      # secret.
+      #
+      # --delete reaches only what the build makes: its top-level entries as they are now,
+      # and the content-hashed bundles under any name (so the last deploy's bundle-*.js and
+      # render-*.js go). Anything else in the folder is excluded, and rsync leaves excluded
+      # files alone (only --delete-excluded would touch them, deliberately not passed).
+      - name: Deploy to Hostinger via rsync over SSH
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+        run: |
+          mkdir -p ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          echo '[45.137.159.160]:65002 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIN9ovrpXkuA4/afZmktfMJGvkX5pavmxwZP13E4lACJz' >> ~/.ssh/known_hosts
 
-      - name: Retry deploy if failed
-        if: steps.deploy.outcome == 'failure'
-        uses: SamKirkland/FTP-Deploy-Action@v4.3.5
-        with:
-          server: ${{ secrets.FTP_HOST }}
-          username: ${{ secrets.FTP_USER }}
-          password: ${{ secrets.FTP_PASSWORD }}
-          local-dir: ./dist/
-          server-dir: ${{ secrets.FTP_PATH }}
-          protocol: ftps
-          timeout: 60000
+          filter_args=(--include='/bundle-*.js' --include='/render-*.js')
+          for entry in dist/*; do
+            name=$(basename "$entry")
+            filter_args+=(--include="/$name")
+            if [ -d "$entry" ]; then
+              filter_args+=(--include="/$name/***")
+            fi
+          done
+          filter_args+=(--exclude='*')
+
+          for attempt in 1 2 3; do
+            if rsync -az --delete --timeout=60 \
+              "${filter_args[@]}" \
+              -e "ssh -i ~/.ssh/deploy_key -p 65002 -o ConnectTimeout=15 -o BatchMode=yes" \
+              ./dist/ u141529136@45.137.159.160:domains/vectorclash.com/public_html/orrery/; then
+              echo "Deployed on attempt $attempt"
+              exit 0
+            fi
+            echo "Attempt $attempt failed; waiting 60s"
+            sleep 60
+          done
+          echo "All rsync attempts failed" >&2
+          exit 1
