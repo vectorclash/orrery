@@ -151,12 +151,17 @@
     }
 
     /* ─── The dock ────────────────────────────────────────────────────────── */
-    /* LOOPS · SONGS · EDIT · LIBRARY and the kaleidoscope, along the bottom like an app's
+    /* LISTEN · LIBRARY · EDIT and the kaleidoscope, along the bottom like an app's
        tab bar: on a phone a bar across the screen's foot, on wider screens a
-       strip under the transport. Everything else stands on it: --dock-h is
-       how far its top is from the bottom of the screen. Centred with auto
-       margins, not a %-transform (see #infinite-ui). */
-    :root { --dock-h: calc(53px + env(safe-area-inset-bottom, 0px)); }
+       strip under the transport. Places, not sources: going to one never
+       changes what plays. Everything else stands on it: --dock-h is how far its
+       top is from the bottom of the screen, and --bar-h how much the player bar
+       (LIBRARY and EDIT) adds on top. Centred with auto margins, not a
+       %-transform (see #infinite-ui). */
+    :root {
+      --dock-h: calc(53px + env(safe-area-inset-bottom, 0px));
+      --bar-h: 61px;
+    }
     #dock {
       pointer-events: all;
       position: fixed;
@@ -198,7 +203,7 @@
     #kaleido-btn.active { border-top-color: transparent; background: var(--sel); }
 
     @media (min-width: 760px) {
-      :root { --dock-h: calc(66px + env(safe-area-inset-bottom, 0px)); }
+      :root { --dock-h: calc(66px + env(safe-area-inset-bottom, 0px)); --bar-h: 70px; }
       #dock {
         bottom: calc(24px + env(safe-area-inset-bottom, 0px));
         width: 560px;
@@ -219,9 +224,113 @@
     /* Phones held sideways: in the bottom-left corner and narrower, clear of
        Edit's panel on the right, which then has the full height. */
     @media (min-width: 760px) and (max-height: 480px) {
-      :root { --dock-h: calc(60px + env(safe-area-inset-bottom, 0px)); }
+      :root { --dock-h: calc(60px + env(safe-area-inset-bottom, 0px)); --bar-h: 68px; }
       #dock {
         bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+        left: calc(20px + env(safe-area-inset-left, 0px));
+        right: auto;
+        width: 340px;
+      }
+    }
+
+    /* ─── The player bar ──────────────────────────────────────────────────── */
+    /* The player, small, on the dock in LIBRARY and EDIT: what plays and where it
+       comes from, PREV, PLAY and NEXT, and how far through along its top edge.
+       Pressing what plays goes to LISTEN, where the player is whole. It comes
+       and goes as the views do (see #infinite-ui), rising out from behind the
+       dock. On a phone it runs across the screen; wider, it's the dock's width. */
+    #player-bar {
+      pointer-events: none;
+      position: fixed;
+      z-index: 2;
+      left: 0;
+      right: 0;
+      bottom: var(--dock-h);
+      box-sizing: border-box;
+      height: 61px;
+      display: flex;
+      align-items: center;
+      gap: 2px;
+      padding: 0 calc(6px + env(safe-area-inset-right, 0px)) 0 calc(6px + env(safe-area-inset-left, 0px));
+      background: var(--panel);
+      border-top: 1px solid var(--line-3);
+      text-align: left;
+      visibility: hidden;
+      opacity: 0;
+      transform: translateY(16px);
+      transition: opacity 0.3s ease, transform 0.3s ease, visibility 0s linear 0.3s;
+    }
+    #player-bar.shown {
+      pointer-events: all;
+      visibility: visible;
+      opacity: 1;
+      transform: none;
+      transition: opacity 0.3s ease, transform 0.3s ease, visibility 0s linear 0s;
+    }
+    #bar-progress {
+      position: absolute;
+      top: -1px;
+      left: 0;
+      right: 0;
+      height: 2px;
+      background: var(--line-sel);
+      transform: scaleX(0);
+      transform-origin: left;
+      transition: transform 0.25s linear;
+    }
+    #bar-about {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      padding: 8px 10px;
+      background: transparent;
+      border: none;
+      font-family: inherit;
+      text-align: left;
+      cursor: pointer;
+      -webkit-tap-highlight-color: transparent;
+      touch-action: manipulation;
+    }
+    #bar-title, #bar-from { display: block; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    #bar-title { font-size: 12px; letter-spacing: 0.14em; color: var(--ink-1); transition: color 0.2s; }
+    #bar-from { font-size: 11px; letter-spacing: 0.08em; color: var(--line-sel); }
+    @media (hover: hover) { #bar-about:hover #bar-title { color: #fff; } }
+    .bar-btn {
+      flex: none;
+      width: 44px;
+      height: 44px;
+      display: grid;
+      place-items: center;
+      background: transparent;
+      border: 1px solid transparent;
+      color: var(--ink-2);
+      cursor: pointer;
+      transition: color 0.2s, border-color 0.2s, opacity 0.3s ease;
+      -webkit-tap-highlight-color: transparent;
+      touch-action: manipulation;
+    }
+    .bar-btn svg { grid-area: 1 / 1; width: 18px; height: 18px; transition: opacity 0.2s; }
+    #bar-play { width: 48px; background: var(--chip); border-color: var(--line-2); }
+    #bar-play .i-pause, #bar-play.playing .i-play { opacity: 0; }
+    #bar-play.playing .i-pause { opacity: 1; }
+    @media (hover: hover) { .bar-btn:hover:not(:disabled) { color: var(--ink-1); border-color: var(--line-1); } }
+    .bar-btn:active:not(:disabled) { color: #e0ecf6; border-color: #aabece; }
+    .bar-btn:disabled { opacity: 0.3; cursor: default; }
+    @media (min-width: 760px) {
+      #player-bar {
+        bottom: calc(var(--dock-h) + 8px);
+        width: 560px;
+        height: 62px;
+        margin: 0 auto;
+        padding: 0 8px 0 4px;
+        border: 1px solid var(--line-2);
+      }
+    }
+    @media (min-width: 760px) and (max-height: 480px) {
+      #player-bar {
+        bottom: calc(var(--dock-h) + 6px);
         left: calc(20px + env(safe-area-inset-left, 0px));
         right: auto;
         width: 340px;
@@ -271,7 +380,9 @@
       touch-action: manipulation;
     }
     @media (hover: hover) { #start-btn:hover           { border-color: var(--line-1); color: var(--ink-1); } }
-    #start-btn:active          { border-color: var(--ink-2); color: #fff; }
+    #start-btn:active:not(:disabled) { border-color: var(--ink-2); color: #fff; }
+    /* EDIT with no instruments has nothing to play. */
+    #start-btn:disabled { opacity: 0.45; cursor: not-allowed; }
     /* Playing, it steps back for the scene, but stays readable. */
     #start-btn.playing         { color: var(--ink-3); }
     @media (hover: hover) { #start-btn.playing:hover   { border-color: var(--line-1); color: var(--ink-1); } }
@@ -321,8 +432,8 @@
     /* A change on its way to the speakers (see src/pending.js): lit from the
        press, with a bar along the bottom edge that fills until the change is
        heard, then a fade back once it is. */
-    #next-btn, #prev-btn, .kind-action, .header-btn, .action-btn { position: relative; }
-    #next-btn.pending, #prev-btn.pending, .kind-action.pending, .header-btn.pending, .action-btn.pending {
+    #next-btn, #prev-btn, .kind-action, .header-btn, .action-btn, .bar-btn { position: relative; }
+    #next-btn.pending, #prev-btn.pending, .kind-action.pending, .header-btn.pending, .action-btn.pending, .bar-btn.pending {
       color: #e0ecf6;
       border-color: #aabece;
       transition: none;
@@ -340,6 +451,16 @@
     @keyframes landed {
       from { color: #fff; border-color: #d0e0f0; }
     }
+
+    /* SONGS and LOOPS: new ones, endlessly, like a radio's stations. Pressing
+       one plays it; it's lit while it's where the music comes from. */
+    #stations {
+      display: flex;
+      justify-content: center;
+      margin: 0 auto 14px;
+    }
+    #stations .kind-btn { min-width: 104px; padding: 9px 18px; }
+    .sheet-open #stations { display: none; }
 
     /* What's playing, over the transport: a title, the key and tempo, where it
        has got to, and who's playing, which shows under MORE instead, its line
@@ -360,6 +481,9 @@
     }
     #state-line .np-title { font-size: 13px; letter-spacing: 0.2em; color: var(--ink-1); }
     #state-line .np-players { display: none; }
+    /* Where it comes from: SONGS, LOOPS, the library's list, or EDIT. */
+    #state-line .np-from { font-size: 11px; letter-spacing: 0.16em; color: var(--line-sel); }
+    #state-line .np-from:empty { display: none; }
 
     /* LOOPS' and SONGS' tools, between what's playing and the transport: GENRES,
        KEEP and MORE, each an icon with its name under it, as in an app's
@@ -558,7 +682,6 @@
        evenly, rather than running past the panel's edge. */
     #rhythm-row .kind-toggle { flex: 1 1 0; min-width: 0; }
     #rhythm-row .kind-btn { flex: 1 1 0; min-width: 0; padding-left: 0; padding-right: 0; letter-spacing: 0.06em; }
-    @media (max-width: 359px) { #song-row .ctrl-label { display: none; } }
 
     /* ─── Collapsible sections ──────────────────────────────────────────────── */
     /* One rhythm for every section: 16px from the divider to the header's
@@ -689,7 +812,7 @@
        short (landscape) viewports either. */
     #manual-ui {
       --pad: clamp(14px, 3.5vw, 24px);
-      --bottom: calc(var(--dock-h) + 20px); /* on the dock */
+      --bottom: calc(var(--dock-h) + var(--bar-h) + 12px); /* on the player bar */
       --top-clear: 76px; /* below the logo */
       --open-w: min(500px, 92vw);
       pointer-events: none;
@@ -754,19 +877,16 @@
     #manual-ui-scroll::-webkit-scrollbar-thumb { background: var(--line-2); }
     #randomize-wrap {
       flex: none;
-      padding: 16px var(--pad) 0;
+      display: flex;
+      gap: 8px;
+      padding: 14px var(--pad);
       border-top: 1px solid var(--line-3);
-    }
-    #randomize-all-btn { width: 100%; }
-    #manual-footer {
-      flex: none;
-      padding: 12px var(--pad) 8px;
     }
 
     /* Short viewports (landscape phones): sit closer to the bottom edge. */
     @media (max-height: 480px) {
       #manual-ui {
-        --bottom: calc(var(--dock-h) + 8px);
+        --bottom: calc(var(--dock-h) + var(--bar-h) + 8px);
         --top-clear: 64px;
       }
     }
@@ -783,7 +903,7 @@
         bottom: auto;
         left: auto;
         margin: 0;
-        max-height: calc(100dvh - var(--top-clear) - var(--dock-h) - 12px);
+        max-height: calc(100dvh - var(--top-clear) - var(--dock-h) - var(--bar-h) - 12px);
         transform: translateX(16px);
       }
       #manual-ui.active { transform: none; }
@@ -791,8 +911,9 @@
     @media (min-aspect-ratio: 5/4) and (min-width: 760px) and (max-height: 480px) {
       #manual-ui { --edge: 12px; max-height: calc(100dvh - var(--top-clear) - var(--edge)); }
     }
-    /* Wide enough that the dock, centred, ends before the panel begins. */
-    @media (min-aspect-ratio: 5/4) and (min-width: 1400px) {
+    /* Wide enough that the dock and the bar, centred and 560 px wide, end before
+       the panel begins: half the screen and 280 px, clear of 440 px and its edge. */
+    @media (min-aspect-ratio: 5/4) and (min-width: 1520px) {
       #manual-ui { max-height: calc(100dvh - var(--top-clear) - var(--edge)); }
     }
     /* It stays below the top row: the YouTube link has the top-right corner.
@@ -940,10 +1061,6 @@
     .inst-toggle:has(input:focus-visible) { outline: 2px solid var(--line-1); outline-offset: 2px; }
 
     /* action buttons */
-    #manual-actions {
-      display: flex;
-      gap: 8px;
-    }
     .action-btn {
       flex: 1;
       background: transparent;
@@ -997,33 +1114,6 @@
     #manual-scale { flex: 1; }
     #manual-room  { flex: 1; }
 
-    /* ─── Export progress ─────────────────────────────────────────────────────── */
-    #export-progress-wrap {
-      height: 2px;
-      background: rgba(100,140,200,0.08);
-      margin: 8px 0 6px;
-      overflow: hidden;
-      opacity: 0;
-      transition: opacity 0.4s;
-    }
-    #export-progress-wrap.active { opacity: 1; }
-    #export-progress-bar {
-      height: 100%;
-      width: 0%;
-      background: linear-gradient(90deg, #3a5a78, #8aafc8);
-      transition: width 0.7s linear;
-    }
-
-    #manual-status {
-      font-size: 11px;
-      letter-spacing: 0.1em;
-      color: var(--ink-3);
-      text-align: center;
-      min-height: 1.4em;
-      transition: color 0.5s;
-    }
-    #manual-status.active { color: var(--ink-2); }
-
     /* The sheet's top bar: HIDE folds the settings away, SHOW brings them
        back. The label crossfades in place. */
     #panel-hide-btn {
@@ -1058,7 +1148,7 @@
     @media (max-width: 600px) {
       #manual-ui {
         --open-w: calc(100vw - 20px);
-        --bottom: calc(var(--dock-h) + 10px);
+        --bottom: calc(var(--dock-h) + var(--bar-h) + 10px);
         --pad: 14px;
       }
       #infinite-ui { bottom: calc(var(--dock-h) + 16px); }
@@ -1069,8 +1159,8 @@
     /* ─── The library ─────────────────────────────────────────────────────── */
     /* LIBRARY in the dock: a page over the scene, the logo and the dock left
        on top of it. Kept songs and loops each a tab, and what was heard; a row
-       plays with its button and opens a sheet with the rest. The mini-player
-       at its foot is whatever plays under it. One column, centred on a wide
+       plays with its button and opens a sheet with the rest. The player bar
+       under it is whatever plays. One column, centred on a wide
        screen. It comes and goes as the modes do (see #infinite-ui): a fade, its
        column rising 16 px on the way in and sinking on the way out, and hidden
        once faded, so nothing in it can be clicked or tabbed to. */
@@ -1093,7 +1183,7 @@
     #lib-inner {
       position: absolute;
       top: 0;
-      bottom: var(--dock-h);
+      bottom: calc(var(--dock-h) + var(--bar-h));
       left: 0;
       right: 0;
       max-width: 640px;
@@ -1105,7 +1195,7 @@
       transition: transform 0.3s ease;
     }
     #library-page.shown #lib-inner { transform: none; }
-    @media (min-width: 760px) { #lib-inner { bottom: calc(var(--dock-h) + 12px); padding-top: 84px; } }
+    @media (min-width: 760px) { #lib-inner { bottom: calc(var(--dock-h) + var(--bar-h) + 8px); padding-top: 84px; } }
     #lib-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
     #lib-title { margin: 0; font-weight: normal; font-size: 20px; letter-spacing: 0.3em; color: var(--ink-1); }
     #account-btn { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
@@ -1181,7 +1271,7 @@
     }
     .lib-name, .lib-meta { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     /* A name is typed however; it's shown as everything else is, in capitals. */
-    .lib-name, #detail-title, #detail-name, #mini-title, #state-line .np-title, #song-menu-title { text-transform: uppercase; }
+    .lib-name, #detail-title, #detail-name, #bar-title, #state-line .np-title, #song-menu-title { text-transform: uppercase; }
     .lib-name { font-size: 12px; letter-spacing: 0.14em; color: var(--ink-2); transition: color 0.2s; }
     .lib-row.named .lib-name, .lib-row.current .lib-name { color: var(--ink-1); }
     .lib-meta { margin-top: 5px; font-size: 11px; letter-spacing: 0.04em; color: var(--ink-3); }
@@ -1191,30 +1281,15 @@
     .lib-note { padding: 16px 0 2px; font-size: 11px; letter-spacing: 0.12em; line-height: 1.6; color: var(--ink-1); }
     .lib-none { padding: 40px 12px; text-align: center; font-size: 11px; letter-spacing: 0.12em; line-height: 1.7; color: var(--ink-3); }
     .lib-foot { display: flex; justify-content: center; padding: 22px 0 6px; }
-    #mini-player {
-      flex: none;
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      height: 64px;
-      margin: 0 -20px;
-      padding: 0 20px;
-      border-top: 1px solid var(--line-3);
-      overflow: hidden; /* while it opens and closes */
-    }
-    #mini-about { flex: 1; min-width: 0; }
-    #mini-title, #mini-where { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    #mini-title { font-size: 12px; letter-spacing: 0.14em; color: var(--ink-1); }
-    #mini-where { margin-top: 4px; font-size: 11px; letter-spacing: 0.06em; color: var(--ink-3); }
     #lib-scrim { position: absolute; inset: 0; z-index: 1; background: rgba(0, 0, 0, 0.55); }
     .lib-sheet {
       position: absolute;
       z-index: 2;
       left: 0;
       right: 0;
-      bottom: var(--dock-h);
+      bottom: calc(var(--dock-h) + var(--bar-h));
       max-width: 640px;
-      max-height: calc(100% - var(--dock-h) - 64px);
+      max-height: calc(100% - var(--dock-h) - var(--bar-h) - 64px);
       margin: 0 auto;
       overflow-y: auto;
       overscroll-behavior: contain;
@@ -1224,7 +1299,7 @@
       border-top: 1px solid var(--line-2);
     }
     @media (min-width: 760px) {
-      .lib-sheet { bottom: calc(var(--dock-h) + 12px); border: 1px solid var(--line-2); }
+      .lib-sheet { bottom: calc(var(--dock-h) + var(--bar-h) + 8px); border: 1px solid var(--line-2); }
     }
     .lib-sheet-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
     .lib-sheet-about { min-width: 0; }
@@ -1301,7 +1376,6 @@
       .kind-btn, .kind-action { font-size: 12px; padding: 10px 14px; letter-spacing: 0.1em; }
       .ctrl-select { font-size: 12px; padding: 8px 6px; }
 
-      /* four to a row, so tighter than on a desktop */
       .action-btn { font-size: 13px; padding: 14px 4px; letter-spacing: 0.08em; }
       #panel-hide-btn { font-size: 12px; padding: 13px 0; }
 
@@ -1325,17 +1399,18 @@
       /* The sheet's bars and buttons tighter, so the settings get the height. */
       #panel-hide-btn { padding: 8px 0; }
       #manual-ui-scroll { padding-top: 4px; }
-      #randomize-wrap { padding-top: 8px; }
-      #manual-footer { padding-top: 8px; padding-bottom: 4px; }
+      #randomize-wrap { padding-top: 8px; padding-bottom: 8px; }
       .action-btn { padding-top: 9px; padding-bottom: 9px; }
-      #export-progress-wrap { margin: 5px 0 3px; }
+      #stations { margin-bottom: 8px; }
     }
 
-    /* Reduced motion: the modes and the library switch without the fade (the
-       sheets and the library's lists check it in main.js). */
+    /* Reduced motion: the views and the player bar switch without the fade (the
+       sheets and the library's lists check it in main.js), and the bar's progress
+       steps rather than sliding. */
     @media (prefers-reduced-motion: reduce) {
       #infinite-ui, #infinite-ui.away, #manual-ui, #manual-ui.active,
-      #library-page, #library-page.shown, #lib-inner { transition: none; }
+      #library-page, #library-page.shown, #lib-inner,
+      #player-bar, #player-bar.shown, #bar-progress { transition: none; }
     }
   </style>
 </head>
@@ -1380,10 +1455,18 @@
           <button id="like-btn" class="kind-action menu-item" title="The same hook, with new instruments">MORE LIKE THIS</button>
           <button id="song-share-btn" class="kind-action menu-item" title="Copy a link to what is playing">SHARE</button>
           <button id="song-export-btn" class="kind-action menu-item" title="Save it as a WAV">EXPORT</button>
+          <button id="song-edit-btn" class="kind-action menu-item" title="Its settings, to change it">OPEN IN EDIT</button>
+        </div>
+      </div>
+      <div id="stations">
+        <div class="kind-toggle" role="group" aria-label="Play new ones">
+          <button class="kind-btn station-btn" data-station="songs" aria-pressed="false" title="One new song after another: intro, verses and choruses or builds and drops, outro">SONGS</button>
+          <button class="kind-btn station-btn" data-station="loops" aria-pressed="false" title="One new loop after another, each going round seamlessly for half a minute or so">LOOPS</button>
         </div>
       </div>
       <div id="state-line">
         <div class="np-title"></div>
+        <div class="np-from"></div>
         <div class="np-meta"></div>
         <div class="np-where"></div>
         <div class="np-players"></div>
@@ -1392,6 +1475,10 @@
         <button id="genres-btn" class="tool-btn" aria-expanded="false" aria-controls="genre-picker" title="Choose which genres the music comes from">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="4.6" y="4.6" width="6.3" height="6.3" rx="1"/><rect x="13.1" y="4.6" width="6.3" height="6.3" rx="1"/><rect x="4.6" y="13.1" width="6.3" height="6.3" rx="1"/><rect x="13.1" y="13.1" width="6.3" height="6.3" rx="1"/></svg>
           <span class="lbl">GENRES</span>
+        </button>
+        <button id="repeat-btn" class="tool-btn" title="Repeat: off, this one, or the whole list">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 11.5V10a3 3 0 0 1 3-3h11"/><path d="M15.5 4l3 3-3 3"/><path d="M19.5 12.5V14a3 3 0 0 1-3 3h-11"/><path d="M8.5 20l-3-3 3-3"/></svg>
+          <span class="lbl">REPEAT</span>
         </button>
         <button id="keep-btn" class="tool-btn" aria-pressed="false">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M12 19.4s-7.75-4.7-7.75-10.4A4.4 4.4 0 0 1 12 6.3a4.4 4.4 0 0 1 7.75 2.7c0 5.7-7.75 10.4-7.75 10.4Z"/></svg>
@@ -1526,7 +1613,6 @@
         <div class="section-header">
           <button class="section-toggle" aria-expanded="false" aria-controls="song-body"><span class="section-label">SONG</span></button>
           <div class="section-header-right">
-            <button class="header-btn" id="new-song-btn" title="Compose a different song from the same settings">NEW SONG</button>
             <span class="section-chevron" aria-hidden="true"></span>
           </div>
           <span class="section-summary" id="song-summary"></span>
@@ -1538,12 +1624,6 @@
               <button class="kind-btn form-btn" data-form="loop" title="The arrangement as it is, round and round">LOOP</button>
               <button class="kind-btn form-btn" data-form="song" title="A song made from it: intro, sections, outro">SONG</button>
             </div>
-          </div>
-
-          <div class="ctrl-row" id="song-row">
-            <span class="ctrl-label"></span>
-            <button class="kind-action" id="manual-like-btn" title="The same hook, with new instruments. After this, a genre keeps the hook and changes everything else">MORE LIKE THIS</button>
-            <button class="kind-action" id="manual-keep-btn" aria-pressed="false">KEEP</button>
           </div>
 
           <div class="ctrl-row" id="composer-row">
@@ -1579,20 +1659,10 @@
       </div>
 
       <div id="randomize-wrap">
+        <button class="action-btn" id="new-song-btn" title="Compose a different song from the same settings">NEW SONG</button>
         <button class="action-btn" id="randomize-all-btn" title="A new genre, feel and instruments: in SONG form, a new song">RANDOMIZE ALL</button>
       </div>
       </div>
-      </div>
-
-      <div id="manual-footer">
-        <div id="manual-actions">
-          <button class="action-btn" id="manual-play-btn" disabled title="Play or pause (Space)">PLAY</button>
-          <button class="action-btn" id="manual-stop-btn" disabled title="Back to the top">STOP</button>
-          <button class="action-btn" id="manual-export-btn" disabled title="Save it as a WAV">EXPORT</button>
-          <button class="action-btn" id="manual-share-btn" title="Copy a link to these settings">SHARE</button>
-        </div>
-        <div id="export-progress-wrap"><div id="export-progress-bar"></div></div>
-        <div id="manual-status"></div>
       </div>
     </div>
 
@@ -1613,11 +1683,6 @@
           <button class="kind-btn" data-tab="heard">HEARD</button>
         </div>
         <div id="lib-list"></div>
-        <div id="mini-player" hidden>
-          <div id="mini-about"><div id="mini-title"></div><div id="mini-where"></div></div>
-          <button id="mini-play" class="kind-action">PAUSE</button>
-          <button id="mini-next" class="kind-action">NEXT</button>
-        </div>
       </div>
       <div id="lib-scrim" hidden></div>
       <div id="lib-detail" class="lib-sheet" role="dialog" aria-labelledby="detail-title" hidden>
@@ -1644,12 +1709,30 @@
       </div>
     </section>
 
-    <!-- The dock: what plays, and how it's seen -->
-    <nav id="dock" aria-label="Modes">
-      <button class="dock-btn" data-go="loops" title="One loop after another, each going round seamlessly for half a minute or so">LOOPS</button>
-      <button class="dock-btn" data-go="songs" title="One song after another: intro, verses and choruses or builds and drops, outro">SONGS</button>
-      <button class="dock-btn" data-go="edit" title="Make your own: genre, feel, instruments, song">EDIT</button>
+    <!-- The player, small, in LIBRARY and EDIT: the same one LISTEN shows whole -->
+    <div id="player-bar" role="region" aria-label="Player">
+      <div id="bar-progress"></div>
+      <button id="bar-about" title="The player">
+        <span id="bar-title"></span>
+        <span id="bar-from"></span>
+      </button>
+      <button id="bar-prev" class="bar-btn" aria-label="Previous" title="Back to the start, or the one before">
+        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 5.5h1.75v13H6zM18.5 5.5v13L9 12z"/></svg>
+      </button>
+      <button id="bar-play" class="bar-btn" aria-label="Play" title="Play or pause (Space)">
+        <svg class="i-play" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7.5 4.5v15l12-7.5z"/></svg>
+        <svg class="i-pause" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z"/></svg>
+      </button>
+      <button id="bar-next" class="bar-btn" aria-label="Next" title="Next">
+        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M16.25 5.5H18v13h-1.75zM5.5 5.5v13L15 12z"/></svg>
+      </button>
+    </div>
+
+    <!-- The dock: where you are. Going somewhere never changes the music -->
+    <nav id="dock" aria-label="Views">
+      <button class="dock-btn" data-go="listen" title="The player, over the scene">LISTEN</button>
       <button class="dock-btn" data-go="library" title="The songs and loops you've kept, and what you've heard lately">LIBRARY</button>
+      <button class="dock-btn" data-go="edit" title="The settings of what's playing: change any and it's your own">EDIT</button>
       <button class="dock-btn" id="kaleido-btn" aria-pressed="false" aria-label="Kaleidoscope" title="Kaleidoscope (K)">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true">
           <path d="M12 2 20.66 7v10L12 22l-8.66-5V7ZM12 2v20M20.66 7 3.34 17M20.66 17 3.34 7"/>

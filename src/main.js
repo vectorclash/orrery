@@ -145,12 +145,6 @@ const lengthValue     = document.getElementById('manual-length-value');
 const loopFitRow      = document.getElementById('loop-fit-row');
 const loopFit         = document.getElementById('loop-fit');
 const voiceGroups     = document.getElementById('voice-groups');
-const manualPlayBtn        = document.getElementById('manual-play-btn');
-const manualStopBtn        = document.getElementById('manual-stop-btn');
-const manualExportBtn      = document.getElementById('manual-export-btn');
-const manualStatus         = document.getElementById('manual-status');
-const exportProgressWrap   = document.getElementById('export-progress-wrap');
-const exportProgressBar    = document.getElementById('export-progress-bar');
 const clearInstrumentsBtn  = document.getElementById('clear-instruments-btn');
 const genreRandomBtn       = document.getElementById('genre-random-btn');
 const feelRandomBtn        = document.getElementById('feel-random-btn');
@@ -162,8 +156,7 @@ const genreHint            = document.getElementById('genre-hint');
 const feelSummary          = document.getElementById('feel-summary');
 const instrumentsSummary   = document.getElementById('instruments-summary');
 const songSummary          = document.getElementById('song-summary');
-const manualShareBtn       = document.getElementById('manual-share-btn');
-const dockBtns             = document.querySelectorAll('.dock-btn[data-go]'); // LOOPS, SONGS, EDIT, LIBRARY
+const dockBtns             = document.querySelectorAll('.dock-btn[data-go]'); // LISTEN, LIBRARY, EDIT
 const songExportBtn        = document.getElementById('song-export-btn');
 const formBtns             = document.querySelectorAll('.form-btn');
 const newSongBtn           = document.getElementById('new-song-btn');
@@ -178,8 +171,6 @@ const songMenuClose        = document.getElementById('song-menu-close');
 const keepBtn              = document.getElementById('keep-btn');
 const likeBtn              = document.getElementById('like-btn');
 const songShareBtn         = document.getElementById('song-share-btn');
-const manualLikeBtn        = document.getElementById('manual-like-btn');
-const manualKeepBtn        = document.getElementById('manual-keep-btn');
 const libraryPage          = document.getElementById('library-page');
 const libList              = document.getElementById('lib-list');
 const libTabs              = document.querySelectorAll('#lib-tabs .kind-btn');
@@ -200,11 +191,18 @@ const detailEdit           = document.getElementById('detail-edit');
 const detailCopy           = document.getElementById('detail-link');
 const detailKeep           = document.getElementById('detail-keep');
 const detailClose          = document.getElementById('detail-close');
-const miniPlayer           = document.getElementById('mini-player');
-const miniTitle            = document.getElementById('mini-title');
-const miniWhere            = document.getElementById('mini-where');
-const miniPlay             = document.getElementById('mini-play');
-const miniNext             = document.getElementById('mini-next');
+const stationBtns          = document.querySelectorAll('.station-btn');
+const fromEl               = stateEl.querySelector('.np-from');
+const repeatBtn            = document.getElementById('repeat-btn');
+const songEditBtn          = document.getElementById('song-edit-btn');
+const playerBar            = document.getElementById('player-bar');
+const barProgress          = document.getElementById('bar-progress');
+const barAbout             = document.getElementById('bar-about');
+const barTitle             = document.getElementById('bar-title');
+const barFrom              = document.getElementById('bar-from');
+const barPrev              = document.getElementById('bar-prev');
+const barPlay              = document.getElementById('bar-play');
+const barNext              = document.getElementById('bar-next');
 const panelHideBtn         = document.getElementById('panel-hide-btn');
 
 // ─── Enable state (all off by default) ───────────────────────────────────────
@@ -214,8 +212,12 @@ DRUMS_SUBTYPES.forEach(s => { manualEnabled[`drums:${s}`] = false; });
 SIMPLE_VOICES.forEach(({ key }) => { manualEnabled[key] = false; });
 
 // ─── Playback state ───────────────────────────────────────────────────────────
+// One player, and where the music comes from: SONGS or LOOPS (Infinite's engine,
+// `infiniteKind`), the library's list (Infinite's engine, with a `playlist`), or
+// EDIT (Edit's engine). `currentMode` is the engine; `view`, what's on screen
+// (LISTEN, LIBRARY or EDIT), which never changes what plays.
 let currentMode       = 'infinite';
-let libraryShown      = false;  // the LIBRARY page, over whichever mode
+let view              = 'listen';
 let infiniteRunning   = false;
 let infiniteTicks     = null;   // each holds the function that stops its ticks
 let manualPlaying     = false;
@@ -232,6 +234,8 @@ let manualLoopSeed    = newSeed(); // the loop's, as the song's: the same loop u
 let manualWriting     = null;   // the seed of the song this one takes its chords and hook from, if any
 let manualHook        = null;   // the chords and hook it's been given as notes, if any (see audio/transcribe.js)
 let linked            = null; // the configuration the address bar's link describes (see forgetStaleLink)
+// REPEAT: 'off', 'one' (this one again), or 'all' (the library's list, from the top).
+let repeat            = ['one', 'all'].includes(localStorage.getItem('orrery.repeat')) ? localStorage.getItem('orrery.repeat') : 'off';
 // LENGTH, in seconds, kept for each form: a loop's export, a song's length.
 let loopLength        = 10;
 let songLength        = 180;
@@ -290,7 +294,7 @@ function showFeel() {
 }
 
 function showGenre() {
-  const genre = document.querySelector('.genre-btn.active')?.textContent ?? 'CUSTOM';
+  const genre = activeGenre?.name ?? 'CUSTOM';
   genreSummary.textContent = keepingHook() ? `${genre} · SAME HOOK` : genre;
   genreHint.hidden = !keepingHook();
 }
@@ -738,11 +742,10 @@ function instrumentsChanged() {
 }
 
 // ─── Play-enabled gate ────────────────────────────────────────────────────────
+// Edit with no instruments has nothing to play.
+const anyInstruments = () => Object.values(manualEnabled).some(v => v);
 function updatePlayEnabled() {
-  const any = Object.values(manualEnabled).some(v => v);
-  manualPlayBtn.disabled = !any;
-  manualExportBtn.disabled = exporting ? exportBtn !== manualExportBtn : !any;
-  manualLikeBtn.disabled = manualKeepBtn.disabled = !any;
+  startBtn.disabled = barPlay.disabled = currentMode === 'manual' && !anyInstruments();
   songExportBtn.disabled = exporting && exportBtn !== songExportBtn;
 }
 updatePlayEnabled();
@@ -785,40 +788,64 @@ scaleSelect.addEventListener('change', () => {
 });
 roomSelect.addEventListener('change', () => { applyFeel({ room: roomSelect.value }); clearGenreHighlight(); });
 
-// Carry what Infinite mode was playing into the edit panel's controls: a song
-// whole (see showSong), a loop as its link opens it, so it goes on unchanged.
-// Infinite's ticks have stopped by the time this runs.
-function syncManualFromInfinite() {
-  if (infiniteKind === 'songs' && streamPlan) showSong(streamPlan);
-  else if (infiniteKind === 'loops' && loopPlaying) applyConfig(decodeConfig(entryFor(loopPlaying).link));
+// EDIT shows what's playing. A stream's song comes across whole (see showSong), a
+// loop as its link opens it, so it goes on unchanged if it becomes Edit's.
+function syncManualFrom(plan) {
+  if (!plan) return;
+  if (plan.loop) applyConfig(decodeConfig(entryFor(plan).link));
+  else showSong(plan);
 }
 
 // The state's settings, not its getters (rootBase), which can't be set back.
 const settingsOf = s => Object.fromEntries(
   Object.entries(Object.getOwnPropertyDescriptors(s)).filter(([, d]) => 'value' in d).map(([k, d]) => [k, d.value]));
 
-// Switching to EDIT doesn't stop the music: what plays carries on, now Edit's,
-// with the controls describing it. A song goes on from where it has got to,
-// and still stops at its end; a loop goes round as it was, for good: no other
-// comes after it. Paused, it stays paused, and PLAY carries on.
-function handOverToEdit() {
-  // Mid-fade into another song, which hasn't started yet: stop, as before.
-  if (switching) { stopInfinite(); syncManualFromInfinite(); return; }
-  releaseInfinite();
-  holdLoop();
-  // The controls take the song's own feel; what plays keeps its section's (a
-  // lifted key, the energy), set only as each section starts. So the shared
-  // state comes through the sync as it was.
+// The controls take the song's own feel; what plays keeps its section's (a lifted key,
+// the energy), set only as each section starts. So the shared state comes through as
+// it was, and what's heard doesn't change because it's being looked at.
+function showStreamInEdit() {
+  if (!streamPlan) { if (!anyInstruments()) randomizeAll(); return; }
   const playing = settingsOf(state);
-  syncManualFromInfinite();
+  syncManualFrom(streamPlan);
   Object.assign(state, playing);
-  manualPlaying = true;
-  manualStopBtn.disabled = false;
-  manualStatus.classList.add('active');
-  showManualPlaying(!paused);
-  showManualStatus();
+}
+
+// Changing anything in EDIT makes the music your own: what plays carries on, now
+// Edit's, with the controls describing it (they already do, see showStreamInEdit). A
+// song goes on from where it has got to, and still stops at its end; a loop goes round
+// as it was, for good. Paused, it stays paused. Nothing playing, PLAY plays the settings.
+function handOverToEdit() {
+  if (currentMode === 'manual') return;
+  playlist = null;
+  listEnded = false;
+  editBack.length = 0;
+  // Mid-fade into another song, which hasn't started yet: it stops.
+  if (switching) stopInfinite();
+  if (infiniteRunning) {
+    releaseInfinite();
+    holdLoop();
+    manualPlaying = true;
+  }
+  currentMode = 'manual';
+  if (manualPlaying) {
+    showManualPlaying(!paused);
+    showNext(true);
+    if (!paused) manualTicks = everyTick(manualEveryTick);
+  }
   updatePlayEnabled();
-  if (!paused) manualTicks = everyTick(manualEveryTick);
+  showSource();
+}
+
+// Changing anything in EDIT while it shows a stream's music makes it yours, before the
+// change itself is made, so the change is heard as Edit's. Opening or closing a
+// section, or pressing what's already chosen, changes nothing.
+function changes(e) {
+  if (e.type !== 'click') return true; // a slider, a select, an instrument
+  const b = e.target.closest('button');
+  return !!b && !b.matches('.section-toggle') && !(b.matches('.kind-btn') && b.classList.contains('active'));
+}
+for (const type of ['input', 'change', 'click']) {
+  manualUiBody.addEventListener(type, e => { if (currentMode === 'infinite' && changes(e)) handOverToEdit(); }, true);
 }
 
 // A song comes across whole -- its genre, its own feel (not a section's) and
@@ -838,52 +865,39 @@ function showSong(plan) {
   setForm('song');
 }
 
-// ─── Modes and the dock ───────────────────────────────────────────────────────
-// Two modes, Infinite and Edit, and Infinite plays LOOPS or SONGS: the dock puts
-// the three side by side, and the LIBRARY after them, a page over whichever is
-// showing that leaves it playing. LOOPS or SONGS from Edit goes back to Infinite as it
-// was left, then to that kind if it's the other one (see setKind).
-function switchMode(mode) {
-  if (mode === currentMode) return;
-
-  const wasInfinitePlaying = currentMode === 'infinite' && infiniteRunning;
-  if (currentMode === 'manual' && manualPlaying) stopManualPlayback();
-
-  currentMode = mode;
+// ─── Views and the dock ───────────────────────────────────────────────────────
+// LISTEN, LIBRARY and EDIT are places: going to one never changes what plays. LISTEN
+// is the player whole, over the scene; LIBRARY and EDIT each have it small, as a bar on
+// the dock. They crossfade, each rising 16 px as it comes in and sinking as it goes.
+function setView(v) {
+  if (v === view) return;
+  const was = view;
+  view = v;
+  if (was === 'listen') showSheet(null);
+  if (was === 'library') leaveLibrary();
+  if (v === 'library') enterLibrary();
+  if (v === 'edit' && currentMode === 'infinite') showStreamInEdit();
   showView();
-  if (mode === 'manual') {
-    if (wasInfinitePlaying) {
-      handOverToEdit();
-    } else if (!Object.values(manualEnabled).some(v => v)) {
-      randomizeAll();
-    }
-  }
 }
 
-// What's on screen: the library over everything when it's open, or the mode.
 function showView() {
-  infiniteUi.classList.toggle('away', libraryShown || currentMode !== 'infinite');
-  manualUi.classList.toggle('active', !libraryShown && currentMode === 'manual');
-  libraryPage.classList.toggle('shown', libraryShown);
+  infiniteUi.classList.toggle('away', view !== 'listen');
+  manualUi.classList.toggle('active', view === 'edit');
+  libraryPage.classList.toggle('shown', view === 'library');
+  playerBar.classList.toggle('shown', view !== 'listen');
   showDock();
+  refreshPlayer();
 }
 
 function showDock() {
   dockBtns.forEach(b => {
-    const on = b.dataset.go === (libraryShown ? 'library' : currentMode === 'manual' ? 'edit' : infiniteKind);
+    const on = b.dataset.go === view;
     b.classList.toggle('active', on);
     if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
   });
 }
 
-dockBtns.forEach(b => b.addEventListener('click', () => {
-  const go = b.dataset.go;
-  if (go === 'library') { setLibraryShown(true); return; }
-  setLibraryShown(false);
-  if (go === 'edit') { switchMode('manual'); return; }
-  switchMode('infinite');
-  setKind(go);
-}));
+dockBtns.forEach(b => b.addEventListener('click', () => setView(b.dataset.go)));
 
 // The sheet folds into its own top bar (see #manual-ui in index.html).
 panelHideBtn.addEventListener('click', () => {
@@ -931,7 +945,7 @@ window.addEventListener('keydown', e => {
   if (t !== document.body && tabbing && t.type !== 'range') return;
   e.preventDefault();
   t.blur?.();
-  (currentMode === 'manual' ? manualPlayBtn : startBtn).click();
+  startBtn.click();
 });
 
 // ─── Infinite mode ────────────────────────────────────────────────────────────
@@ -944,8 +958,9 @@ window.addEventListener('keydown', e => {
 // where it has got to, and who's playing. Written every tick, so a line is
 // only touched when it changes.
 // For a song, the fourth line, who's playing, shows under MORE instead, below
-// the title again (see #song-tools in index.html).
-const nowPlaying = [...stateEl.children];
+// the title again (see #song-tools in index.html). Where it comes from is a line of
+// its own, under the title (see showSource).
+const nowPlaying = [...stateEl.children].filter(el => el !== fromEl);
 function showNowPlaying(...lines) {
   nowPlaying.forEach((el, i) => {
     const text = lines[i] ?? '';
@@ -980,18 +995,25 @@ function partName(name, style) {
 function updateLoopDisplay() {
   const plan = streamPlan;
   if (!plan?.loop) return;
-  const p = loopPosition(heardTime());
-  const { rootMidi, scaleIdx, room } = plan.state;
-  showNowPlaying(
-    library.find(streamEntry?.link)?.name || plan.genre,
-    nameLine([`${ROOT_NAMES[rootMidi - ROOT_BASE_MIDI]} ${SCALE_LABELS[scaleIdx]}`, `${tempoText(loopShape(plan).tempo)} BPM`, ROOMS[room].label]),
-    p ? `LOOP · ${p.pass > 1 ? `ROUND ${p.pass} · ` : ''}${clock(p.into)} / ${clock(p.seconds)}` : '',
-    nameLine([
-      ...(plan.bassStyle ? [partName('bass', plan.bassStyle)] : []),
-      ...plan.voices.map(n => n === 'drums' ? partName('drums', plan.drumStyle) : partName(n)),
-    ]),
-  );
+  showNowPlaying(...loopLines(plan, library.find(streamEntry?.link)?.name || plan.genre, loopPosition(heardTime())));
 }
+
+// A loop's lines: `title`, its key, the tempo its bars are fitted to and its room,
+// which time round it is and how far through (`p`, or its length if it isn't playing),
+// and who plays.
+function loopLines(plan, title, p) {
+  const { rootMidi, scaleIdx, room } = plan.state;
+  return [
+    title,
+    nameLine([`${ROOT_NAMES[rootMidi - ROOT_BASE_MIDI]} ${SCALE_LABELS[scaleIdx]}`, `${tempoText(loopShape(plan).tempo)} BPM`, ROOMS[room].label]),
+    p ? `LOOP · ${p.pass > 1 ? `ROUND ${p.pass} · ` : ''}${clock(p.into)} / ${clock(p.seconds)}` : `LOOP · ${plan.loop.length}s`,
+    nameLine(playersOf(plan)),
+  ];
+}
+const playersOf = plan => [
+  ...(plan.bassStyle ? [partName('bass', plan.bassStyle)] : []),
+  ...plan.voices.map(n => n === 'drums' ? partName('drums', plan.drumStyle) : partName(n)),
+];
 
 const clock = sec => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, '0')}`;
 
@@ -1033,17 +1055,113 @@ function updateSongDisplay() {
   outgoing = null;
   const p = songPosition();
   if (!p) return;
+  songLines = linesOfSong(library.find(streamEntry?.link)?.name || (streamEntry?.variation ? `${streamPlan.genre} · VARIATION` : streamPlan.genre), p);
+  showNowPlaying(...songLines);
+}
+
+// The song playing's lines, under `title`, where it has got to being `p` (see songPosition).
+function linesOfSong(title, p) {
   const { sec } = p;
   const drums = () => partName('drums', drumsVoice.style) + (sec.drums && sec.drums !== 'full' ? ` (${sec.drums.toUpperCase()})` : '');
   const key = ROOT_NAMES[(song.base.rootMidi - ROOT_BASE_MIDI + sec.shift) % 12];
-  songLines = [
-    library.find(streamEntry?.link)?.name || (streamEntry?.variation ? `${streamPlan.genre} · VARIATION` : streamPlan.genre),
+  return [
+    title,
     nameLine([`${key} ${SCALE_LABELS[state.scaleIdx]}`, `${Math.round(state.tempo)} BPM`, ROOMS[state.room].label]),
     `${p.label.toUpperCase()} · ${p.at} / ${p.of}`,
     nameLine([...(sec.bass ? [partName('bass', bassVoice.style)] : []), ...sec.voices.map(n => n === 'drums' ? drums() : partName(n))]),
   ];
-  showNowPlaying(...songLines);
 }
+
+// Edit's music, or what PLAY would play: a name you gave it or its genre, then as a
+// stream's. Not playing, a song says how long it is.
+function updateEditDisplay() {
+  const plan = manualSong();
+  const title = library.find(shareConfig())?.name || plan.genre;
+  const p = manualPlaying && songPosition();
+  if (p) { showNowPlaying(...linesOfSong(title, p)); return; }
+  if (plan.loop) { showNowPlaying(...loopLines(plan, title, manualPlaying && loopPosition(heardTime()))); return; }
+  showNowPlaying(title,
+    nameLine([`${ROOT_NAMES[plan.state.rootMidi - ROOT_BASE_MIDI]} ${SCALE_LABELS[plan.state.scaleIdx]}`, `${plan.state.tempo} BPM`, ROOMS[plan.state.room].label]),
+    `SONG · ${lengthValue.textContent}`,
+    nameLine(playersOf(plan)));
+}
+
+// ─── Where it comes from ──────────────────────────────────────────────────────
+// Under the title in LISTEN, and in the bar: SONGS, LOOPS, the library's list and
+// where in it, or EDIT. SONGS or LOOPS is lit while it's that; before anything has
+// played, it's the one PLAY plays.
+function sourceText() {
+  if (currentMode === 'manual') return 'FROM EDIT · YOUR OWN';
+  if (listEnded) return 'END OF THE LIST · PLAY STARTS IT AGAIN';
+  if (playlist) {
+    const i = playlist.entries.findIndex(e => e.link === streamEntry?.link);
+    return `FROM LIBRARY · ${playlist.kind.toUpperCase()}${i < 0 ? '' : ` · ${i + 1} OF ${playlist.entries.length}`}`;
+  }
+  return infiniteRunning || streamPlan ? `FROM ${infiniteKind.toUpperCase()}` : '';
+}
+
+// Everything that follows from where the music comes from: the lights, the tools,
+// what's shown.
+function showSource() {
+  stationBtns.forEach(b => {
+    const on = currentMode === 'infinite' && !playlist && !listEnded && b.dataset.station === infiniteKind;
+    b.classList.toggle('active', on);
+    b.setAttribute('aria-pressed', String(on));
+  });
+  showRepeat();
+  updateKindUI();
+  showKept();
+  refreshPlayer();
+}
+
+// The lines over the transport and the bar, now.
+function refreshPlayer() {
+  if (currentMode === 'manual') updateEditDisplay();
+  else if (!infiniteRunning && !listEnded) showIdle();
+  const from = sourceText();
+  if (fromEl.textContent !== from) fromEl.textContent = from;
+  updateBar(true);
+}
+
+// How far through what's playing is, 0 to 1.
+function progress() {
+  if (!infiniteRunning && !manualPlaying) return listEnded ? 1 : 0;
+  const p = songPosition();
+  if (p) return p.into / p.seconds;
+  const l = loopPosition(heardTime());
+  return l ? l.into / l.seconds : 0;
+}
+
+// The bar: its lines are LISTEN's, kept as they are written. Every tick asks; it's
+// drawn ten times a second, or straight away when something changes.
+let barDrawn = 0, barP = 0, markedPlaying = null;
+function updateBar(now = false) {
+  if (view === 'listen') return;
+  const t = performance.now();
+  if (!now && t - barDrawn < 100) return;
+  barDrawn = t;
+  const title = nowPlaying[0].textContent, from = fromEl.textContent || nowPlaying[1].textContent;
+  if (barTitle.textContent !== title) barTitle.textContent = title;
+  if (barFrom.textContent !== from) barFrom.textContent = from;
+  const p = Math.max(0, Math.min(1, progress()));
+  if (Math.abs(p - barP) > 0.001) {
+    barProgress.style.transition = p < barP ? 'none' : ''; // back to the start: no sweep back
+    barProgress.style.transform = `scaleX(${p})`;
+    barP = p;
+  }
+  const playing = startBtn.classList.contains('playing');
+  barPlay.classList.toggle('playing', playing);
+  barPlay.setAttribute('aria-label', playing ? 'Pause' : 'Play');
+  barPrev.disabled = barNext.disabled = !nextBtn.classList.contains('shown');
+  if (view === 'library') {
+    const link = playingLink();
+    if (link !== markedPlaying) { markedPlaying = link; markPlaying(); }
+  }
+}
+barPlay.addEventListener('click', () => startBtn.click());
+barPrev.addEventListener('click', () => doPrev(barPrev));
+barNext.addEventListener('click', () => doNext(barNext));
+barAbout.addEventListener('click', () => setView('listen'));
 
 function showNext(shown) {
   for (const [btn, on] of [[nextBtn, shown], [prevBtn, shown]]) {
@@ -1054,20 +1172,23 @@ function showNext(shown) {
   clearPending();
 }
 
-function showInfinitePlaying(on) {
+// PLAY or PAUSE, for whichever engine plays: LISTEN's and the bar's.
+function showPlaying(on) {
   startBtn.textContent = on ? 'PAUSE' : 'PLAY';
   startBtn.classList.toggle('playing', on);
+  updateBar(true);
 }
+const showInfinitePlaying = showPlaying;
 
 // Infinite lets go: its ticks stop and its controls reset, and the music is
-// left as it is, for STOP to silence or EDIT to take on (see handOverToEdit).
+// left as it is, for a stop to silence or EDIT to take on (see handOverToEdit).
 function releaseInfinite() {
   infiniteTicks?.();
   infiniteTicks    = null;
   infiniteRunning  = false;
   showNext(false);
   showInfinitePlaying(false);
-  updateKindUI();
+  showSource();
 }
 
 function stopInfinite() {
@@ -1214,11 +1335,72 @@ function played(plan) {
   return plan;
 }
 
+// Played from the library, a song or loop brings the list it was in, as a player's
+// playlist does: the tab as it was shown (its search too), of its kind. NEXT and PREV
+// step through that list, and as one ends the next in it follows. At its end the
+// music stops, as an album does, and PLAY starts the list again; REPEAT ALL takes it
+// round by itself. Pressing SONGS or LOOPS, MORE LIKE THIS or changing anything in
+// EDIT lets the list go.
+let playlist = null;    // { kind, entries, at }
+let listEnded = false;  // played to its end: PLAY starts it again
+let listEndAt = null;   // the audio time a loop's last pass ends, when it's the list's last
+
+// The next in the list that can be played, from `from`, `step` at a time; -1 if none.
+function listIndex(from, step) {
+  for (let i = from + step; i >= 0 && i < playlist.entries.length; i += step) {
+    if (planOf(playlist.entries[i])) return i;
+  }
+  return -1;
+}
+function fromPlaylist(step) {
+  let i = listIndex(playlist.at, step);
+  if (i < 0 && step > 0 && repeat === 'all') i = listIndex(-1, 1);
+  if (i < 0) return null;
+  playlist.at = i;
+  return played(planOf(playlist.entries[i]));
+}
+// Nothing after what's playing, and REPEAT doesn't take the list round.
+const atListEnd = () => !!playlist && repeat !== 'all' && listIndex(playlist.at, 1) < 0;
+
+// The list has played to its end: the music stops, the last one still shown, and
+// PLAY starts the list again from the top.
+function endList() {
+  listEndAt = null;
+  listEnded = true;
+  stopInfinite();
+  showSource();
+}
+function restartList() {
+  listEnded = false;
+  playlist.at = -1;
+  if (listIndex(-1, 1) < 0) { playlist = null; showSource(); return; }
+  startOn = () => fromPlaylist(1);
+  startInfinite();
+}
+
+// A loop that's the list's last fades out as its last pass ends (see infiniteTick),
+// unless something else is asked for before then.
+function fadeOutAt(t) {
+  for (const p of [audio.masterGain.gain, audio.reverbGain.gain]) {
+    p.cancelScheduledValues(t - 0.05);
+    p.setValueAtTime(p === audio.masterGain.gain ? 0.55 : 0.45, t - 0.05);
+    p.linearRampToValueAtTime(0, t);
+  }
+}
+function cancelListEnd() {
+  if (listEndAt === null) return;
+  listEndAt = null;
+  if (!paused) unmuteAudio();
+}
+
 const planAfter = () => {
+  if (playlist) return fromPlaylist(1) ?? streamPlan;
   const i = places[infiniteKind];
   return (i < historyOf(infiniteKind).length - 1 && fromHistory(i + 1)) || played(composeInfinite());
 };
+// At the top of the library's list, PREV plays the first again.
 const planBefore = () => {
+  if (playlist) return fromPlaylist(-1) ?? streamPlan;
   const i = places[infiniteKind];
   return (i > 0 && fromHistory(i - 1)) || streamPlan;
 };
@@ -1227,8 +1409,8 @@ const planBefore = () => {
 function hear(plan) {
   streamPlan = plan;
   streamEntry = entryFor(plan);
-  updateKindUI();
-  showKept();
+  if (view === 'edit' && currentMode === 'infinite') showStreamInEdit();
+  showSource();
   markPlaying();
 }
 
@@ -1315,19 +1497,31 @@ const goTo = (choose, btn) => (infiniteKind === 'songs' ? goToSong(choose, btn) 
 function infiniteTick() {
   tick();
   if (infiniteKind === 'songs') {
-    // The last chord has rung out: the next song.
-    if (songOver() && audio.ctx.currentTime > transport.timeAt(song.current.end) + song.current.ring) nextSongNow();
+    // The last chord has rung out: this one again (REPEAT 1), the list's end, or the next.
+    if (songOver() && audio.ctx.currentTime > transport.timeAt(song.current.end) + song.current.ring) {
+      if (repeat === 'one') switchSong(() => streamPlan);
+      else if (atListEnd()) { endList(); return; }
+      else nextSongNow();
+    }
     updateSongDisplay();
   } else {
     // A loop that has gone round its last time hands over at its end; NEXT counts
-    // down to it just as if it had been pressed.
-    if (loop.current && loopDue() === null && loop.passes >= roundsOf(loop.current.seconds)) {
-      queueLoop(loop.current.beats, loopFrom(planAfter));
-      showPending(nextBtn, loopDue());
+    // down to it just as if it had been pressed. With REPEAT 1 it goes on round; the
+    // list's last fades as that pass ends, and the list ends when that's heard.
+    if (loop.current && loopDue() === null && listEndAt === null && repeat !== 'one' && loop.passes >= roundsOf(loop.current.seconds)) {
+      if (atListEnd()) {
+        listEndAt = transport.timeAt(loop.current.beats);
+        fadeOutAt(listEndAt);
+      } else {
+        queueLoop(loop.current.beats, loopFrom(planAfter));
+        showPending(view === 'listen' ? nextBtn : barNext, loopDue());
+      }
     }
+    if (listEndAt !== null && heardTime() >= listEndAt) { endList(); return; }
     heardLoop();
     updateLoopDisplay();
   }
+  updateBar();
   pauseIfSilenced();
 }
 
@@ -1341,12 +1535,19 @@ function pauseInfinite() {
 
 async function resumeInfinite() {
   if (!await resumeAudio() || !infiniteRunning) return false;
+  if (listEndAt !== null) fadeOutAt(listEndAt); // the pause's fade took the one waiting
   infiniteTicks ??= everyTick(infiniteTick);
   showInfinitePlaying(true);
   return true;
 }
 
+// ─── The transport ────────────────────────────────────────────────────────────
+// One PLAY, PREV and NEXT for whatever plays: LISTEN's, and the bar's in LIBRARY and
+// EDIT, which press the same. Idle, PLAY plays where the music comes from: SONGS or
+// LOOPS, the library's list again, or Edit's settings.
 startBtn.addEventListener('click', () => {
+  if (currentMode === 'manual') { playEdit(); return; }
+  if (listEnded) { restartList(); return; }
   if (infiniteRunning) {
     if (paused) resumeInfinite(); else pauseInfinite();
     return;
@@ -1363,98 +1564,148 @@ const startInfinite = oneStart(async () => {
   infiniteRunning = true;
   showNext(true);
   infiniteTicks   = everyTick(infiniteTick);
-  updateKindUI();
+  showSource();
 });
 
 // Songs: the next song, straight away. Loops: the next loop, at the next bar line.
-nextBtn.addEventListener('click', () => {
-  if (infiniteRunning) goTo(planAfter, nextBtn);
-});
+// The list's last: the list ends. In EDIT: another from your settings.
+function doNext(btn) {
+  if (currentMode === 'manual') { if (manualPlaying) newTake(true, btn); return; }
+  if (!infiniteRunning) return;
+  if (atListEnd()) { endList(); return; }
+  cancelListEnd();
+  goTo(planAfter, btn);
+}
 
 // PREV, as any player has it: back to the top of this song, or if you've only just
 // started it, to the one before. A loop goes round anyway: PREV is the one before.
 const PREV_RESTARTS_AFTER = 3; // seconds
 
-prevBtn.addEventListener('click', () => {
+function doPrev(btn) {
+  if (currentMode === 'manual') { if (manualPlaying) takeBack(btn); return; }
   if (!infiniteRunning) return;
-  if (infiniteKind === 'loops') { goToLoop(planBefore, prevBtn); return; }
+  cancelListEnd();
+  if (infiniteKind === 'loops') { goToLoop(planBefore, btn); return; }
   const heard = transport.beatAt(heardTime()) * 60 / state.tempo;
-  goToSong(heard > PREV_RESTARTS_AFTER ? () => streamPlan : planBefore, prevBtn);
+  goToSong(heard > PREV_RESTARTS_AFTER ? () => streamPlan : planBefore, btn);
+}
+nextBtn.addEventListener('click', () => doNext(nextBtn));
+prevBtn.addEventListener('click', () => doPrev(prevBtn));
+
+// REPEAT: off, this one, and with a list, all of it. It stays as set, between visits;
+// ALL means nothing without a list, so it's passed over then, and becomes off when the
+// list goes.
+const REPEAT_LABELS = { off: 'REPEAT', one: 'REPEAT 1', all: 'REPEAT ALL' };
+function setRepeat(r) {
+  repeat = r;
+  localStorage.setItem('orrery.repeat', r);
+  if (r !== 'off') cancelListEnd();
+  showRepeat();
+}
+function showRepeat() {
+  if (repeat === 'all' && !playlist) repeat = 'off';
+  repeatBtn.querySelector('.lbl').textContent = REPEAT_LABELS[repeat];
+  repeatBtn.classList.toggle('on', repeat !== 'off');
+  repeatBtn.setAttribute('aria-label', REPEAT_LABELS[repeat] === 'REPEAT' ? 'Repeat: off' : `Repeat: ${repeat === 'one' ? 'this one' : 'the whole list'}`);
+}
+repeatBtn.addEventListener('click', () => {
+  setRepeat(repeat === 'off' ? 'one' : repeat === 'one' && playlist ? 'all' : 'off');
 });
 
-// ─── Keeping a song ───────────────────────────────────────────────────────────
+// ─── Keeping, MORE LIKE THIS and SHARE ───────────────────────────────────────
+// The player's, for whatever plays: a stream's song or loop as it was heard, or what
+// Edit's settings describe.
 function showKeep(btn, kept, what = 'song') {
   (btn.querySelector('.lbl') ?? btn).textContent = kept ? 'KEPT' : 'KEEP';
   btn.classList.toggle('on', kept);
   btn.setAttribute('aria-pressed', String(kept));
   btn.title = kept ? 'In your library. Press to take it out' : `Keep this ${what} in your library`;
 }
-function showKept() { showKeep(keepBtn, !!streamEntry && library.isKept(streamEntry.link), infiniteKind === 'songs' ? 'song' : 'loop'); }
-function showManualKept() { showKeep(manualKeepBtn, library.isKept(shareConfig()), manualForm); }
+function showKept() {
+  if (currentMode === 'manual') showKeep(keepBtn, library.isKept(shareConfig()), manualForm);
+  else showKeep(keepBtn, !!streamEntry && library.isKept(streamEntry.link), infiniteKind === 'songs' ? 'song' : 'loop');
+}
 
-keepBtn.addEventListener('click', () => {
-  if (!streamEntry) return;
-  if (library.isKept(streamEntry.link)) library.unkeep(streamEntry.link);
-  else library.keep(streamEntry);
-  showKept();
-  markPlaying();
-});
-
-likeBtn.addEventListener('click', async () => {
-  const plan = streamPlan;
-  if (!plan) return;
-  showPending(likeBtn);
-  const like = await moreLikeThis(plan);
-  // If you've moved on while its hook was being read, this was for a song that's gone.
-  if (plan === streamPlan && currentMode === 'infinite') goToSong(() => played(like));
-});
-
-// SHARE: a link to the song or loop playing, as the library's LINK gives it. It opens in
-// Edit, as every link does.
-songShareBtn.addEventListener('click', () => {
-  if (!streamEntry) return;
-  navigator.clipboard.writeText(linkTo(streamEntry)).then(
-    () => { songShareBtn.textContent = 'COPIED!'; },
-    () => { songShareBtn.textContent = 'FAILED'; });
-  setTimeout(() => { songShareBtn.textContent = 'SHARE'; }, 1600);
-});
-
-// The same two in Edit mode, for the song the controls describe.
+// Edit's settings as the library has them: a loop at the tempo its bars are fitted to.
 function manualSong() {
   const plan = manualPlan();
   plan.genre = activeGenre?.name ?? genreOfKit(plan)?.name ?? 'CUSTOM';
   return plan;
 }
 
-// Edit keeps loops too, at the tempo their bars are fitted to.
-manualKeepBtn.addEventListener('click', () => {
-  const link = shareConfig();
-  if (library.isKept(link)) library.unkeep(link);
-  else library.keep({ ...entryFor(manualSong()), link });
-  showManualKept();
+keepBtn.addEventListener('click', () => {
+  if (currentMode === 'manual') {
+    const link = shareConfig();
+    if (library.isKept(link)) library.unkeep(link);
+    else library.keep({ ...entryFor(manualSong()), link });
+  } else {
+    if (!streamEntry) return;
+    if (library.isKept(streamEntry.link)) library.unkeep(streamEntry.link);
+    else library.keep(streamEntry);
+  }
   showKept();
+  markPlaying();
+  refreshPlayer();
 });
 
-manualLikeBtn.addEventListener('click', async () => {
-  showPending(manualLikeBtn);
-  const plan = manualSong();
-  // The controls can have moved on from the song playing, which plays as it was written
-  // (a genre pressed mid-song is only heard in the instruments). This means what you hear.
-  if (manualPlaying && song.current && plan.state.composer >= 2 && !plan.song.hook) {
-    const heard = hookOfWritten(song.current);
-    if (JSON.stringify(heard) !== JSON.stringify(hookOfWritten(songFor(plan)))) plan.song.hook = heard;
+// MORE LIKE THIS: from SONGS (or the list), a new song in SONGS; from EDIT, the
+// settings become it, and it plays from the top.
+likeBtn.addEventListener('click', async () => {
+  showPending(likeBtn);
+  if (currentMode === 'manual') {
+    const plan = manualSong();
+    // The controls can have moved on from the song playing, which plays as it was
+    // written (a genre pressed mid-song is only heard in the instruments). This means
+    // what you hear.
+    if (manualPlaying && song.current && plan.state.composer >= 2 && !plan.song.hook) {
+      const heard = hookOfWritten(song.current);
+      if (JSON.stringify(heard) !== JSON.stringify(hookOfWritten(songFor(plan)))) plan.song.hook = heard;
+    }
+    const like = await moreLikeThis(plan);
+    if (currentMode !== 'manual') return; // moved on meanwhile
+    like.song.length = songLength;
+    editBack.push(takeOf());
+    showSong(like);
+    playFromTop();
+    return;
   }
+  const plan = streamPlan;
+  if (!plan) return;
   const like = await moreLikeThis(plan);
-  like.song.length = songLength;
-  showSong(like);
-  replayManual();
+  // If you've moved on while its hook was being read, this was for a song that's gone.
+  if (plan === streamPlan && currentMode === 'infinite') {
+    playlist = null;
+    listEnded = false;
+    goToSong(() => played(like));
+    showSource();
+  }
 });
+
+// SHARE: a link to what plays, as the library's LINK gives it. It opens in EDIT, as
+// every link does. Edit's goes in the address bar too, until something changes.
+songShareBtn.addEventListener('click', () => {
+  let link;
+  if (currentMode === 'manual') {
+    link = linked = shareConfig();
+    history.replaceState(null, '', `#c=${linked}`);
+  } else {
+    if (!streamEntry) return;
+    link = streamEntry.link;
+  }
+  navigator.clipboard.writeText(linkTo({ link })).then(
+    () => { songShareBtn.textContent = 'COPIED!'; },
+    () => { songShareBtn.textContent = 'FAILED'; });
+  setTimeout(() => { songShareBtn.textContent = 'SHARE'; }, 1600);
+});
+
+// OPEN IN EDIT: its settings, to change. Looking changes nothing; changing makes it yours.
+songEditBtn.addEventListener('click', () => setView('edit'));
 
 // ─── The library ──────────────────────────────────────────────────────────────
 // LIBRARY in the dock: a page over the scene, whatever is playing going on under it,
-// shown in the mini-player at its foot. The songs and the loops you've kept are a tab
-// each, and HEARD is what LOOPS and SONGS have played lately (see library.js), newest
-// first. A row's button plays it, in LOOPS or SONGS, whichever it is; the rest of the
+// shown in the player bar at its foot. The songs and the loops you've kept are a tab
+// each, and HEARD is what SONGS and LOOPS have played lately (see library.js), newest
+// first. A row's button plays it and the list it's in (see playlist); the rest of the
 // row opens a sheet to name it, open it in EDIT, copy its link or take it out. Signed
 // in (see sync.js), what's kept is the same on every device.
 let libraryTab = 'songs';
@@ -1570,7 +1821,7 @@ function matches(entry, words) {
   return words.every(w => text.includes(w));
 }
 
-// What's playing, as the library's links: Infinite's, or Edit's.
+// What's playing, as the library's links: a stream's, or Edit's.
 function playingLink() {
   if (currentMode === 'infinite') return infiniteRunning ? streamEntry?.link ?? null : null;
   return manualPlaying ? shareConfig() : null;
@@ -1630,6 +1881,11 @@ let arrived = arrival;
 
 // `how`: 'fade' for another tab (a different list, so it fades in as one), 'still'
 // as the page opens (the page fades in), or by default each row moving as reflow says.
+const searchWords = () => libSearch.value.toUpperCase().split(/\s+/).filter(Boolean);
+function shownEntries() {
+  const words = searchWords();
+  return entriesFor(libraryTab).filter(e => !words.length || matches(freshest(e), words));
+}
 function renderLibrary(how) {
   const songs = library.kept.filter(e => !isLoop(e)).length, loops = library.kept.length - songs;
   libTabs.forEach(b => {
@@ -1639,8 +1895,8 @@ function renderLibrary(how) {
     const n = { songs, loops }[b.dataset.tab];
     b.textContent = b.dataset.tab.toUpperCase() + (n ? ` ${n}` : '');
   });
-  const words = libSearch.value.toUpperCase().split(/\s+/).filter(Boolean);
-  const entries = entriesFor(libraryTab).filter(e => !words.length || matches(freshest(e), words));
+  const words = searchWords();
+  const entries = shownEntries();
   const playing = playingLink();
   const out = [];
   if (arrived) {
@@ -1677,41 +1933,35 @@ function renderLibrary(how) {
     out.push(foot);
   }
   const draw = () => libList.replaceChildren(...out);
-  if (how === 'still' || !libraryShown) draw();
+  if (how === 'still' || view !== 'library') draw();
   else if (how === 'fade') { draw(); if (moving()) libList.animate([{ opacity: 0, transform: 'translateY(8px)' }, { opacity: 1, transform: 'none' }], EASE); }
   else reflow(libList, draw);
 }
 
 // Which row is playing, without drawing the list again (a press's progress bar is on it).
 function markPlaying() {
-  if (!libraryShown) return;
+  if (view !== 'library') return;
   const playing = playingLink();
   for (const row of libList.querySelectorAll('.lib-row')) row.classList.toggle('current', row.dataset.link === playing);
 }
 
-function setLibraryShown(on) {
-  if (on === libraryShown) return;
-  libraryShown = on;
-  if (on) {
-    showSheet(null);
-    clearTimeout(pageSheetGone);
-    showLibrarySheet(null, true); // one left from the last time, still going with the page
-    renderLibrary('still');
-    updateMini(true);
-    miniTimer = setInterval(updateMini, 250);
-  } else {
-    clearInterval(miniTimer);
-    // A sheet open goes with the page, as it fades, and is put away after.
-    if (detailEl.contains(document.activeElement)) document.activeElement.blur(); // a name being typed is kept
-    detailLink = null;
-    if (libSheet) {
-      libSheet = null;
-      if (moving()) pageSheetGone = setTimeout(() => showLibrarySheet(null, true), 300);
-      else showLibrarySheet(null, true);
-    }
-    arrived = null;
+// Into the library (see setView): the list as it is, still, since the page fades in.
+function enterLibrary() {
+  clearTimeout(pageSheetGone);
+  showLibrarySheet(null, true); // one left from the last time, still going with the page
+  markedPlaying = playingLink();
+  renderLibrary('still');
+}
+// Out of it: a sheet open goes with the page, as it fades, and is put away after.
+function leaveLibrary() {
+  if (detailEl.contains(document.activeElement)) document.activeElement.blur(); // a name being typed is kept
+  detailLink = null;
+  if (libSheet) {
+    libSheet = null;
+    if (moving()) pageSheetGone = setTimeout(() => showLibrarySheet(null, true), 300);
+    else showLibrarySheet(null, true);
   }
-  showView();
+  arrived = null;
 }
 let pageSheetGone = 0;
 
@@ -1724,39 +1974,56 @@ libTabs.forEach(b => b.addEventListener('click', () => {
 libSearch.addEventListener('input', renderLibrary);
 library.onChange(() => {
   showKept();
-  showManualKept();
-  if (!libraryShown) return;
+  refreshPlayer(); // a name given here or on another device
+  if (view !== 'library') return;
   renderLibrary();
   if (detailLink) openDetail({ link: detailLink }, true);
 });
 
-// Plays in LOOPS or SONGS, whichever it is, from wherever: Edit's music stops first,
-// as it does when you go to LOOPS or SONGS. The library stays open over it.
+// Plays it, and the list it's in, from wherever the music came from: Edit's stops
+// first. The library stays open over it.
 function playEntry(entry, btn) {
   const plan = planOf(entry);
   if (!plan) return;
-  if (currentMode === 'manual') {
-    if (manualPlaying) stopManualPlayback();
-    currentMode = 'infinite';
-    showView();
-  }
+  toStreams();
   const kind = plan.loop ? 'loops' : 'songs';
-  if (kind === infiniteKind) goTo(() => played(plan), btn);
-  else setKind(kind, () => played(plan));
+  // What NEXT plays from here: the rest of the list it was in (see playlist).
+  const entries = shownEntries().filter(e => isLoop(e) === !!plan.loop);
+  const at = entries.findIndex(e => e.link === entry.link);
+  const list = at < 0 ? null : { kind, entries, at };
+  if (kind === infiniteKind) { playlist = list; goTo(() => played(plan), btn); }
+  else { setKind(kind, () => played(plan)); playlist = list; }
+  showSource();
 }
 
-// Into Edit, as its link opens it, whatever was playing stopped.
+// From EDIT back to the streams' engine, Edit's music stopped; and from a list that
+// had ended.
+function toStreams() {
+  cancelListEnd();
+  listEnded = false;
+  if (currentMode !== 'manual') return;
+  if (manualPlaying) stopManualPlayback();
+  currentMode = 'infinite';
+  updatePlayEnabled();
+}
+
+// Into EDIT, as its link opens it, and playing: whatever was playing stops.
 function openInEdit(entry) {
   const cfg = decodeConfig(entry.link);
   if (!cfg) return;
   if (infiniteRunning) stopInfinite();
   if (manualPlaying) stopManualPlayback();
+  playlist = null;
+  listEnded = false;
+  currentMode = 'manual';
+  editBack.length = 0;
   applyConfig(cfg);
   linked = shareConfig();
   history.replaceState(null, '', `#c=${linked}`);
-  currentMode = 'manual';
-  setLibraryShown(false);
-  showView();
+  updatePlayEnabled();
+  setView('edit');
+  showSource();
+  startManual();
 }
 
 // ── The sheet over the list: one entry, or the account ──
@@ -1770,7 +2037,7 @@ function showLibrarySheet(sheet, now = false) {
   libSheet = sheet;
   for (const [x, a] of libOut) { a.cancel(); x.hidden = true; }
   libOut.clear();
-  const move = moving() && !now && libraryShown;
+  const move = moving() && !now && view === 'library';
   const out = x => {
     if (!move) { x.hidden = true; return; }
     const a = x.animate(x === libScrim ? [{ opacity: 1 }, { opacity: 0 }]
@@ -1847,47 +2114,6 @@ detailKeep.addEventListener('click', () => {
   library.unkeep(e.link);
   closeLibrarySheet();
 });
-
-// ── The mini-player: whatever plays under the library, and its PLAY and NEXT ──
-let miniTimer = 0;
-// It opens up from the foot of the list as something starts, and folds away when
-// it stops, the list growing and shrinking with it. `still`: as the page opens.
-let miniShown = false, miniMove = null;
-function showMini(on, still) {
-  if (on === miniShown) return;
-  miniShown = on;
-  miniMove?.cancel();
-  miniMove = null;
-  if (on) miniPlayer.hidden = false;
-  if (still || !moving() || !libraryShown) { miniPlayer.hidden = !on; return; }
-  const frames = [{ height: '0px', opacity: 0 }, { height: '64px', opacity: 1 }];
-  miniMove = miniPlayer.animate(on ? frames : frames.reverse(), EASE);
-  if (!on) miniMove.onfinish = () => { miniPlayer.hidden = true; miniMove = null; };
-}
-function updateMini(still = false) {
-  const infinite = currentMode === 'infinite' && infiniteRunning, edit = currentMode === 'manual' && manualPlaying;
-  showMini(infinite || edit, still);
-  let title = '', where = '', label = '';
-  if (infinite) {
-    title = nowPlaying[0].textContent;
-    where = nowPlaying[2].textContent;
-    label = startBtn.textContent;
-  } else if (edit) {
-    title = activeGenre?.name ?? 'EDIT';
-    where = `EDIT · ${manualStatus.textContent}`;
-    label = manualPlayBtn.textContent;
-  }
-  for (const [el, text] of [[miniTitle, title], [miniWhere, where], [miniPlay, label]]) if (el.textContent !== text) el.textContent = text;
-  miniNext.hidden = !infinite;
-  const playing = playingLink();
-  if (playing !== markedPlaying) { markedPlaying = playing; markPlaying(); }
-}
-let markedPlaying = null;
-miniPlay.addEventListener('click', () => {
-  if (currentMode === 'infinite') startBtn.click(); else manualPlayBtn.click();
-  updateMini();
-});
-miniNext.addEventListener('click', () => nextBtn.click());
 
 // ── Signing in, and letting people in ──
 // The account button by LIBRARY says where things stand; pressed, the sheet: an email,
@@ -2207,30 +2433,31 @@ showGenrePicker();
 moreBtn.addEventListener('click', () => showSheet(sheetShown === 'menu' ? null : 'menu'));
 songMenuClose.addEventListener('click', () => showSheet(null));
 
-// LOOPS / SONGS. A switch while playing starts the other straight away (with `first`,
-// if given, as the first); while paused, it lets go of what was paused, and PLAY
-// starts the other, as does a switch while stopped with a `first`. Both have the
-// same tools: GENRES and LIBRARY always, KEEP and MORE once there's one of their own
-// to keep, and MORE LIKE THIS for a song.
+// The tools follow what plays: KEEP and MORE once there's something to keep, MORE
+// LIKE THIS for a song. GENRES and REPEAT are always there.
 function updateKindUI() {
-  showDock();
-  const songs = infiniteKind === 'songs';
-  nextBtn.title = songs ? 'Next song' : 'Next loop';
-  prevBtn.title = songs ? 'Back to the start, or the song before' : 'The loop before';
-  keepBtn.hidden = moreBtn.hidden = !streamPlan;
+  const edit = currentMode === 'manual';
+  const songs = edit ? manualForm === 'song' : infiniteKind === 'songs';
+  nextBtn.title = edit ? 'Another from these settings' : songs ? 'Next song' : 'Next loop';
+  prevBtn.title = edit ? 'Back to the start, or the one before' : songs ? 'Back to the start, or the song before' : 'The loop before';
+  barNext.title = nextBtn.title;
+  barPrev.title = prevBtn.title;
+  keepBtn.hidden = moreBtn.hidden = edit ? !anyInstruments() : !streamPlan;
   likeBtn.hidden = !songs;
   songExportBtn.title = songs ? 'Save the whole of this song as a WAV' : 'Save this loop as a WAV: one pass, that plays straight into its own start';
-  if (!streamPlan && sheetShown === 'menu') showSheet(null);
-  if (!infiniteRunning) showIdle();
+  if (keepBtn.hidden && sheetShown === 'menu') showSheet(null);
 }
+
+// SONGS or LOOPS, as streams: a new one, from wherever the music came from. Pressed
+// while it's already the one playing, it carries on (or plays, if paused).
 function setKind(kind, first = null) {
   if (kind === infiniteKind) return;
   infiniteKind = kind;
+  playlist = null;
   localStorage.setItem('orrery.infinite', infiniteKind);
   streamPlan = streamEntry = null; // KEEP and MORE are for the other kind's
   if (paused) stopInfinite();
-  updateKindUI();
-  showKept();
+  showSource();
   if (!infiniteRunning) {
     if (first) { startOn = first; startInfinite(); }
     return;
@@ -2239,8 +2466,23 @@ function setKind(kind, first = null) {
   showNext(true);
   startStream((first ?? (() => played(composeInfinite())))());
 }
-updateKindUI();
-showKept();
+
+function tuneIn(kind) {
+  const from = currentMode === 'manual' || !!playlist || listEnded;
+  toStreams();
+  if (!from && kind === infiniteKind) {
+    if (!infiniteRunning) startInfinite();
+    else if (paused) resumeInfinite();
+    return;
+  }
+  playlist = null;
+  if (kind !== infiniteKind) { setKind(kind, () => played(composeInfinite())); return; }
+  showSource();
+  if (infiniteRunning) goTo(() => played(composeInfinite()), null);
+  else startInfinite();
+}
+stationBtns.forEach(b => b.addEventListener('click', () => tuneIn(b.dataset.station)));
+showSource();
 
 // ─── Manual helpers ───────────────────────────────────────────────────────────
 function enabledBassSubtypes()  { return BASS_SUBTYPES.filter(s  => manualEnabled[`bass:${s}`]);  }
@@ -2376,11 +2618,6 @@ function exportName(plan, genre) {
   return `${prefix}${root}_${scale}_${tempo}bpm${kind}.wav`;
 }
 
-function resetExportUI() {
-  exportProgressWrap.classList.remove('active');
-  exportProgressBar.style.width = '0%';
-}
-
 function muteAudio(fadeSec = 0.04) {
   if (!audio.ctx) return;
   const now = audio.ctx.currentTime;
@@ -2401,10 +2638,7 @@ function unmuteAudio() {
   });
 }
 
-function showManualPlaying(on) {
-  manualPlayBtn.textContent = on ? 'PAUSE' : 'PLAY';
-  manualPlayBtn.classList.toggle('playing', on);
-}
+const showManualPlaying = on => showPlaying(on);
 
 function stopManualPlayback() {
   manualTicks?.();
@@ -2414,12 +2648,9 @@ function stopManualPlayback() {
   manualPlaying = false;
   paused = false;
   showManualPlaying(false);
-  manualStopBtn.disabled = true;
-  if (!exporting) {
-    manualStatus.textContent = '';
-    manualStatus.classList.remove('active');
-  }
+  showNext(false);
   updatePlayEnabled();
+  refreshPlayer();
 }
 
 // ─── Pause ────────────────────────────────────────────────────────────────────
@@ -2505,37 +2736,42 @@ addEventListener('pagehide', () => {
   audio.ctx.close().catch(() => {});
 });
 
-// ─── Manual play ─────────────────────────────────────────────────────────────
-// PLAY / PAUSE, and STOP: back to the top (a song from its intro).
-manualPlayBtn.addEventListener('click', () => {
+// ─── Edit's music ─────────────────────────────────────────────────────────────
+// PLAY / PAUSE, from the one transport (see startBtn).
+function playEdit() {
   if (manualPlaying) {
     if (paused) resumeManual(); else pauseManual();
     return;
   }
-  startManual();
-});
+  if (anyInstruments()) startManual();
+}
 
 const startManual = oneStart(async () => {
   if (!await manualInit()) return;
   manualPlaying = true;
   showManualPlaying(true);
-  manualStopBtn.disabled = false;
-  manualStatus.classList.add('active');
-
+  showNext(true);
   manualTick();
-  showManualStatus();
+  refreshPlayer();
   manualTicks = everyTick(manualEveryTick);
 });
-manualStopBtn.addEventListener('click', () => { if (manualPlaying) stopManualPlayback(); });
 
+// From the top, playing: a new take, or this one again.
+function playFromTop() {
+  if (manualPlaying) stopManualPlayback();
+  startManual();
+}
+
+let editDrawn = 0;
 function manualEveryTick() {
   manualTick();
-  showManualStatus();
-  // A song stops when its last chord has rung out, in the speakers.
+  // A song ends when its last chord has rung out, in the speakers: again with REPEAT 1.
   if (songOver() && heardTime() > transport.timeAt(song.current.end) + song.current.ring) {
-    stopManualPlayback();
+    if (repeat === 'one') playFromTop(); else stopManualPlayback();
     return;
   }
+  const t = performance.now();
+  if (t - editDrawn > 100) { editDrawn = t; refreshPlayer(); }
   pauseIfSilenced();
 }
 
@@ -2544,22 +2780,53 @@ function pauseManual() {
   manualTicks = null;
   pauseAudio();
   showManualPlaying(false);
-  showManualStatus();
 }
 
 async function resumeManual() {
   if (!await resumeAudio() || !manualPlaying) return;
   manualTicks ??= everyTick(manualEveryTick);
   showManualPlaying(true);
-  showManualStatus();
 }
 
-// Playing or paused, and where a song is.
-function showManualStatus() {
-  if (exporting) return;
-  const p = songPosition(), l = !p && loopPosition(heardTime());
-  const where = p ? `${p.label} · ${p.at} / ${p.of}` : l ? `LOOP · ${clock(l.into)} / ${clock(l.seconds)}` : '';
-  manualStatus.textContent = paused ? (where ? `PAUSED · ${where}` : 'PAUSED') : where || 'PLAYING';
+// NEXT in EDIT: another from your settings, as NEW makes (a new seed). PREV: back to
+// the top of a song, or just after it starts, the one NEXT moved on from; a loop goes
+// round anyway, so PREV is the one before, or this one from the top.
+const editBack = []; // the takes NEXT moved on from, latest last
+function takeOf() {
+  return manualForm === 'song'
+    ? { form: 'song', seed: manualSongSeed, writing: manualWriting, hook: manualHook, composer: state.composer }
+    : { form: 'loop', seed: manualLoopSeed };
+}
+function newTake(play, btn = null) {
+  editBack.push(takeOf());
+  if (editBack.length > 50) editBack.shift();
+  if (manualForm === 'loop') manualLoopSeed = newSeed();
+  else {
+    latestComposer();
+    manualSongSeed = newSeed();
+    manualWriting = null;
+    manualHook = null;
+  }
+  showLength();
+  if (btn) showPending(btn);
+  if (play) playFromTop();
+}
+function takeBack(btn) {
+  const p = songPosition();
+  if (p && p.into > PREV_RESTARTS_AFTER) { showPending(btn); playFromTop(); return; }
+  const take = editBack.findLast(x => x.form === manualForm);
+  if (take) {
+    editBack.splice(editBack.lastIndexOf(take), 1);
+    if (take.form === 'loop') manualLoopSeed = take.seed;
+    else {
+      ({ seed: manualSongSeed, writing: manualWriting, hook: manualHook } = take);
+      state.composer = take.composer;
+      showComposer();
+    }
+    showLength();
+  }
+  showPending(btn);
+  playFromTop();
 }
 
 // ─── Manual export ────────────────────────────────────────────────────────────
@@ -2701,54 +2968,22 @@ function exportSeconds(plan) {
   return plan.loop.length; // one pass, which plays into itself
 }
 
-function resetExportButton() {
-  manualExportBtn.textContent = 'EXPORT';
-  manualExportBtn.classList.remove('recording');
-  resetExportUI();
-}
-
-manualExportBtn.addEventListener('click', async () => {
-  if (exporting) {
-    if (exportBtn !== manualExportBtn) return;
-    stopExport(); resetExportButton(); manualStatus.textContent = 'CANCELLED';
-    return;
-  }
-  if (!window.OfflineAudioContext) {
-    manualStatus.textContent = 'EXPORT NOT SUPPORTED IN THIS BROWSER';
-    manualStatus.classList.add('active');
-    return;
-  }
-
-  manualExportBtn.textContent = 'CANCEL 0%';
-  manualExportBtn.classList.add('recording');
-  manualStatus.classList.add('active');
-  manualStatus.textContent = 'RENDERING';
-  exportProgressWrap.classList.add('active');
-  exportProgressBar.style.transition = 'none';
-  exportProgressBar.style.width = '0%';
-
-  const plan = manualPlan();
-  const genre = document.querySelector('.genre-btn.active')?.textContent;
-  const done = await renderAndSave(plan, exportSeconds(plan), exportName(plan, genre), manualExportBtn, f => {
-    const pct = Math.round(f * 100);
-    exportProgressBar.style.width = `${pct}%`;
-    manualExportBtn.textContent = `CANCEL ${pct}%`;
-  });
-  if (done === 'cancelled') return;
-  resetExportButton();
-  manualStatus.textContent = done === 'saved' ? 'SAVED' : 'EXPORT FAILED';
-});
-
-// Infinite mode's song or loop: the whole of the song playing (or last played), from
-// its first bar, wherever it has got to; a loop's one pass, as Edit exports it.
+// EXPORT, in MORE: the whole of the song playing (or last played), from its first
+// bar, wherever it has got to; a loop's one pass, which plays straight into its own
+// start. A stream's as it was heard; Edit's as its settings say. Pressed again, it
+// cancels. The press's own label counts up as it renders.
 songExportBtn.addEventListener('click', async () => {
   if (exporting) {
     if (exportBtn !== songExportBtn) return;
-    stopExport(); songExportBtn.textContent = 'EXPORT';
+    stopExport();
+    songExportBtn.classList.remove('recording');
+    songExportBtn.textContent = 'EXPORT';
     return;
   }
-  if (!streamPlan || !window.OfflineAudioContext) return;
-  const plan = streamPlan;
+  const edit = currentMode === 'manual';
+  const plan = edit ? manualSong() : streamPlan;
+  if (!plan || (edit && !anyInstruments())) return;
+  if (!window.OfflineAudioContext) { songExportBtn.textContent = 'NOT IN THIS BROWSER'; return; }
   songExportBtn.textContent = 'CANCEL 0%';
   songExportBtn.classList.add('recording');
   const done = await renderAndSave(plan, exportSeconds(plan), exportName(plan, plan.genre), songExportBtn, f => {
@@ -2774,7 +3009,6 @@ function setForm(form) {
     b.classList.toggle('active', on);
     b.setAttribute('aria-pressed', String(on));
   });
-  manualLikeBtn.hidden = form !== 'song';
   newSongBtn.textContent = form === 'song' ? 'NEW SONG' : 'NEW LOOP';
   newSongBtn.title = form === 'song' ? 'Compose a different song from the same settings' : 'A different loop from the same settings';
   loopFitRow.hidden = form === 'song';
@@ -2805,7 +3039,6 @@ function songFloor() {
 // shortest this song can be is longer.
 function showLength() {
   forgetStaleLink();
-  showManualKept();
   showGenre();
   const asSong = manualForm === 'song';
   let meterName = null, fitted = null;
@@ -2834,6 +3067,8 @@ function showLength() {
     state.composer >= 2 ? 'LATEST COMPOSER' : 'ORIGINAL COMPOSER',
     ...(state.rhythm === 'auto' ? [] : [`${state.rhythm.toUpperCase()} RHYTHM`]),
   ].join(' · ');
+  // While the music is Edit's, the player shows what the settings now say.
+  if (currentMode === 'manual') { showKept(); updateKindUI(); refreshPlayer(); }
 }
 
 // A loop's tempo: whole, or to a tenth where it isn't (10 s of 7 bars is 168 BPM;
@@ -2854,7 +3089,7 @@ function replayManual() {
   const wasPaused = paused;
   stopManualPlayback();
   if (wasPaused) return;
-  manualPlayBtn.click();
+  startManual();
 }
 
 formBtns.forEach(b => b.addEventListener('click', () => {
@@ -2862,21 +3097,8 @@ formBtns.forEach(b => b.addEventListener('click', () => {
   setForm(b.dataset.form);
   replayManual();
 }));
-newSongBtn.addEventListener('click', () => {
-  if (manualForm === 'loop') {
-    manualLoopSeed = newSeed();
-    showLength();
-    replayManual();
-    return;
-  }
-  latestComposer();
-  manualSongSeed = newSeed();
-  manualWriting = null;
-  manualHook = null;
-  showLength();
-  showPending(newSongBtn);
-  replayManual();
-});
+// NEW: another from the same settings, as NEXT makes, playing if the music was.
+newSongBtn.addEventListener('click', () => newTake(manualPlaying && !paused, newSongBtn));
 // The other composer, same settings and same seed: from the top, to compare them.
 composerBtns.forEach(b => b.addEventListener('click', () => {
   const wanted = b.dataset.composer === 'new';
@@ -2994,17 +3216,6 @@ function forgetStaleLink() {
   history.replaceState(null, '', location.pathname + location.search);
 }
 
-manualShareBtn.addEventListener('click', () => {
-  linked = shareConfig();
-  history.replaceState(null, '', `#c=${linked}`);
-  navigator.clipboard.writeText(window.location.href).then(() => {
-    manualShareBtn.textContent = 'COPIED!';
-  }).catch(() => {
-    manualShareBtn.textContent = 'LINKED!';
-  });
-  setTimeout(() => { manualShareBtn.textContent = 'SHARE'; }, 1600);
-});
-
 // ─── Boot ─────────────────────────────────────────────────────────────────────
 // The page writes with the latest composer unless a link says otherwise. The state's
 // own default stays 1, so a plan that doesn't say is played as it was written.
@@ -3012,13 +3223,14 @@ state.composer = LATEST_COMPOSER;
 startAnimation();
 setForm(manualForm);
 showFeel();
+showView();
 
 // Opened with a library link: the library, saying what came, there from the start
 // rather than fading in (as a song's link opens straight into Edit).
 if (arrival) {
-  const still = [libraryPage, document.getElementById('lib-inner'), infiniteUi];
+  const still = [libraryPage, document.getElementById('lib-inner'), infiniteUi, playerBar];
   for (const x of still) x.style.transition = 'none';
-  setLibraryShown(true);
+  setView('library');
   void libraryPage.offsetWidth;
   for (const x of still) x.style.transition = '';
 }
@@ -3030,16 +3242,15 @@ if (_hashMatch) {
   if (cfg) {
     applyConfig(cfg);
     linked = shareConfig();
-    // Switch to manual tab directly — bypass the auto-randomize guard in the click handler
-    if (currentMode !== 'manual') {
-      currentMode = 'manual';
-      showDock();
-      // Opened on a link: straight to Edit, with no fade on the way in.
-      for (const el of [infiniteUi, manualUi]) el.style.transition = 'none';
-      infiniteUi.classList.add('away');
-      manualUi.classList.add('active');
-      void manualUi.offsetWidth;
-      for (const el of [infiniteUi, manualUi]) el.style.transition = '';
-    }
+    // Opened on a link: it's Edit's, in EDIT, ready to play; there from the start
+    // rather than fading in.
+    currentMode = 'manual';
+    updatePlayEnabled();
+    const still = [infiniteUi, manualUi, playerBar];
+    for (const el of still) el.style.transition = 'none';
+    setView('edit');
+    showSource();
+    void manualUi.offsetWidth;
+    for (const el of still) el.style.transition = '';
   }
 }
