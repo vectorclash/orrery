@@ -24,6 +24,7 @@ import { LANGUAGE_NAMES, voicesOf } from './audio/language.js';
 import { isAir, carriersIn } from './audio/lines.js';
 import { hookOfWritten, hookSection, transcribe } from './audio/transcribe.js';
 import { library } from './library.js';
+import { cloud } from './sync.js';
 import { GENRES, genreOfKit } from './genres.js';
 import { newSeed } from './random.js';
 import { showPending, clearPending } from './pending.js';
@@ -162,7 +163,7 @@ const feelSummary          = document.getElementById('feel-summary');
 const instrumentsSummary   = document.getElementById('instruments-summary');
 const songSummary          = document.getElementById('song-summary');
 const manualShareBtn       = document.getElementById('manual-share-btn');
-const dockBtns             = document.querySelectorAll('.dock-btn[data-go]'); // ERAS, SONGS, EDIT
+const dockBtns             = document.querySelectorAll('.dock-btn[data-go]'); // LOOPS, SONGS, EDIT, LIBRARY
 const songExportBtn        = document.getElementById('song-export-btn');
 const formBtns             = document.querySelectorAll('.form-btn');
 const newSongBtn           = document.getElementById('new-song-btn');
@@ -179,13 +180,31 @@ const likeBtn              = document.getElementById('like-btn');
 const songShareBtn         = document.getElementById('song-share-btn');
 const manualLikeBtn        = document.getElementById('manual-like-btn');
 const manualKeepBtn        = document.getElementById('manual-keep-btn');
-const libraryBtn           = document.getElementById('library-btn');
-const libraryEl            = document.getElementById('library');
-const libraryList          = document.getElementById('library-list');
-const libraryTabs          = document.querySelectorAll('.library-tab');
-const libraryCloseBtn      = document.getElementById('library-close');
-const libraryCopyBtn       = document.getElementById('library-copy');
-const libraryFoot           = document.getElementById('library-foot');
+const libraryPage          = document.getElementById('library-page');
+const libList              = document.getElementById('lib-list');
+const libTabs              = document.querySelectorAll('#lib-tabs .kind-btn');
+const libSearch            = document.getElementById('lib-search-input');
+const libScrim             = document.getElementById('lib-scrim');
+const accountBtn           = document.getElementById('account-btn');
+const accountEl            = document.getElementById('account');
+const accountHeading       = document.getElementById('account-heading');
+const accountBody          = document.getElementById('account-body');
+const accountClose         = document.getElementById('account-close');
+const detailEl             = document.getElementById('lib-detail');
+const detailTitle          = document.getElementById('detail-title');
+const detailMeta           = document.getElementById('detail-meta');
+const detailNameRow        = document.getElementById('detail-name-row');
+const detailName           = document.getElementById('detail-name');
+const detailPlay           = document.getElementById('detail-play');
+const detailEdit           = document.getElementById('detail-edit');
+const detailCopy           = document.getElementById('detail-link');
+const detailKeep           = document.getElementById('detail-keep');
+const detailClose          = document.getElementById('detail-close');
+const miniPlayer           = document.getElementById('mini-player');
+const miniTitle            = document.getElementById('mini-title');
+const miniWhere            = document.getElementById('mini-where');
+const miniPlay             = document.getElementById('mini-play');
+const miniNext             = document.getElementById('mini-next');
 const panelHideBtn         = document.getElementById('panel-hide-btn');
 
 // ─── Enable state (all off by default) ───────────────────────────────────────
@@ -196,6 +215,7 @@ SIMPLE_VOICES.forEach(({ key }) => { manualEnabled[key] = false; });
 
 // ─── Playback state ───────────────────────────────────────────────────────────
 let currentMode       = 'infinite';
+let libraryShown      = false;  // the LIBRARY page, over whichever mode
 let infiniteRunning   = false;
 let infiniteTicks     = null;   // each holds the function that stops its ticks
 let manualPlaying     = false;
@@ -820,7 +840,8 @@ function showSong(plan) {
 
 // ─── Modes and the dock ───────────────────────────────────────────────────────
 // Two modes, Infinite and Edit, and Infinite plays LOOPS or SONGS: the dock puts
-// the three side by side. LOOPS or SONGS from Edit goes back to Infinite as it
+// the three side by side, and the LIBRARY after them, a page over whichever is
+// showing that leaves it playing. LOOPS or SONGS from Edit goes back to Infinite as it
 // was left, then to that kind if it's the other one (see setKind).
 function switchMode(mode) {
   if (mode === currentMode) return;
@@ -829,9 +850,7 @@ function switchMode(mode) {
   if (currentMode === 'manual' && manualPlaying) stopManualPlayback();
 
   currentMode = mode;
-  showDock();
-  infiniteUi.classList.toggle('away', mode !== 'infinite');
-  manualUi.classList.toggle('active', mode === 'manual');
+  showView();
   if (mode === 'manual') {
     if (wasInfinitePlaying) {
       handOverToEdit();
@@ -841,9 +860,17 @@ function switchMode(mode) {
   }
 }
 
+// What's on screen: the library over everything when it's open, or the mode.
+function showView() {
+  infiniteUi.classList.toggle('away', libraryShown || currentMode !== 'infinite');
+  manualUi.classList.toggle('active', !libraryShown && currentMode === 'manual');
+  libraryPage.classList.toggle('shown', libraryShown);
+  showDock();
+}
+
 function showDock() {
   dockBtns.forEach(b => {
-    const on = b.dataset.go === (currentMode === 'manual' ? 'edit' : infiniteKind);
+    const on = b.dataset.go === (libraryShown ? 'library' : currentMode === 'manual' ? 'edit' : infiniteKind);
     b.classList.toggle('active', on);
     if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
   });
@@ -851,6 +878,8 @@ function showDock() {
 
 dockBtns.forEach(b => b.addEventListener('click', () => {
   const go = b.dataset.go;
+  if (go === 'library') { setLibraryShown(true); return; }
+  setLibraryShown(false);
   if (go === 'edit') { switchMode('manual'); return; }
   switchMode('infinite');
   setKind(go);
@@ -945,7 +974,7 @@ function partName(name, style) {
   return voiceLabel(voiceByKey.get(name) ?? { key: name });
 }
 
-// The loop being heard (see heardLoop), from its plan: its genre, key, the tempo its
+// The loop being heard (see heardLoop), from its plan: its name if you gave it one or its genre, its key, the tempo its
 // bars are fitted to, its room, which time round it is and how far through, and who
 // plays.
 function updateLoopDisplay() {
@@ -954,7 +983,7 @@ function updateLoopDisplay() {
   const p = loopPosition(heardTime());
   const { rootMidi, scaleIdx, room } = plan.state;
   showNowPlaying(
-    plan.genre,
+    library.find(streamEntry?.link)?.name || plan.genre,
     nameLine([`${ROOT_NAMES[rootMidi - ROOT_BASE_MIDI]} ${SCALE_LABELS[scaleIdx]}`, `${tempoText(loopShape(plan).tempo)} BPM`, ROOMS[room].label]),
     p ? `LOOP · ${p.pass > 1 ? `ROUND ${p.pass} · ` : ''}${clock(p.into)} / ${clock(p.seconds)}` : '',
     nameLine([
@@ -1008,7 +1037,7 @@ function updateSongDisplay() {
   const drums = () => partName('drums', drumsVoice.style) + (sec.drums && sec.drums !== 'full' ? ` (${sec.drums.toUpperCase()})` : '');
   const key = ROOT_NAMES[(song.base.rootMidi - ROOT_BASE_MIDI + sec.shift) % 12];
   songLines = [
-    streamEntry?.variation ? `${streamPlan.genre} · VARIATION` : streamPlan.genre,
+    library.find(streamEntry?.link)?.name || (streamEntry?.variation ? `${streamPlan.genre} · VARIATION` : streamPlan.genre),
     nameLine([`${key} ${SCALE_LABELS[state.scaleIdx]}`, `${Math.round(state.tempo)} BPM`, ROOMS[state.room].label]),
     `${p.label.toUpperCase()} · ${p.at} / ${p.of}`,
     nameLine([...(sec.bass ? [partName('bass', bassVoice.style)] : []), ...sec.voices.map(n => n === 'drums' ? drums() : partName(n))]),
@@ -1200,7 +1229,7 @@ function hear(plan) {
   streamEntry = entryFor(plan);
   updateKindUI();
   showKept();
-  if (sheetShown === 'library') showLibrary();
+  markPlaying();
 }
 
 function startStream(plan) {
@@ -1368,7 +1397,7 @@ keepBtn.addEventListener('click', () => {
   if (library.isKept(streamEntry.link)) library.unkeep(streamEntry.link);
   else library.keep(streamEntry);
   showKept();
-  if (sheetShown === 'library') showLibrary();
+  markPlaying();
 });
 
 likeBtn.addEventListener('click', async () => {
@@ -1422,13 +1451,92 @@ manualLikeBtn.addEventListener('click', async () => {
 });
 
 // ─── The library ──────────────────────────────────────────────────────────────
-// The songs and loops you've kept, and the ones you've heard lately (see library.js).
-// Each can be played, or copied as a link; a kept one takes two presses to remove,
-// since one found by luck may not come round again.
-let libraryTab = 'kept';
+// LIBRARY in the dock: a page over the scene, whatever is playing going on under it,
+// shown in the mini-player at its foot. The songs and the loops you've kept are a tab
+// each, and HEARD is what LOOPS and SONGS have played lately (see library.js), newest
+// first. A row's button plays it, in LOOPS or SONGS, whichever it is; the rest of the
+// row opens a sheet to name it, open it in EDIT, copy its link or take it out. Signed
+// in (see sync.js), what's kept is the same on every device.
+let libraryTab = 'songs';
+let detailLink = null; // the entry the sheet is open on, by its link
+
+// ── How the library moves ──
+// As the rest of Orrery does: 0.3 s, eased, things rising 16 px as they fade in
+// and sinking as they fade out, nothing jumping. With reduced motion, none of it.
+const moving = () => !matchMedia('(prefers-reduced-motion: reduce)').matches;
+const EASE = { duration: 300, easing: 'ease' };
+const fadeIn = el => el.animate([{ opacity: 0 }, { opacity: 1 }], EASE);
+
+// `change` redraws `box`'s children. Those that stay (by data-key, or their class
+// and place among their kind) glide from where they were to where they are, as
+// the transport does; new ones fade in; ones gone fade where they stood, lifted
+// out of the flow, so what's left closes up under them as a closing sheet does.
+// Only what's on screen moves: a long list redrawn costs no more than a short one.
+const keyOf = (c, seen) => {
+  if (c.dataset.key) return c.dataset.key;
+  const k = c.className || c.tagName;
+  seen[k] = (seen[k] ?? 0) + 1;
+  return `${k}:${seen[k]}`;
+};
+function reflow(box, change) {
+  if (!moving() || !box.getClientRects().length) { change(); return; }
+  const near = (r, b) => r.bottom > b.top - 24 && r.top < b.bottom + 24 && r.height > 0;
+  const was = box.getBoundingClientRect(), view = box.parentElement.getBoundingClientRect();
+  const before = new Map(), seen0 = {}, ghosts = [];
+  for (const c of box.children) {
+    if (c.classList.contains('lib-ghost')) { ghosts.push(c); continue; }
+    const r = c.getBoundingClientRect();
+    // Part-way through fading in, it carries on from there rather than starting over.
+    const op = c.getAnimations().length ? +getComputedStyle(c).opacity : 1;
+    before.set(keyOf(c, seen0), { c, r, op });
+  }
+  change();
+  box.append(...ghosts); // still fading from the last time (a key pressed again): they finish
+  const now = box.getBoundingClientRect(), seen1 = {};
+  const on = r => near(r, box === libList ? now : view);
+  for (const c of box.children) {
+    const k = keyOf(c, seen1), old = before.get(k);
+    before.delete(k);
+    const r = c.getBoundingClientRect();
+    if (!on(r)) continue;
+    if (!old) { fadeIn(c); continue; }
+    const d = (old.r.top - was.top) - (r.top - now.top);
+    if (Math.abs(d) > 0.5) c.animate([{ transform: `translateY(${d}px)` }, { transform: 'none' }], EASE);
+    if (old.op < 0.99) c.animate([{ opacity: old.op }, { opacity: 1 }], EASE);
+  }
+  for (const { c, r, op } of before.values()) {
+    if (!near(r, box === libList ? was : view)) continue;
+    c.classList.add('lib-ghost');
+    c.setAttribute('aria-hidden', 'true');
+    Object.assign(c.style, {
+      position: 'absolute', margin: '0', pointerEvents: 'none', boxSizing: 'border-box',
+      top: `${r.top - was.top + box.scrollTop}px`, left: `${r.left - was.left}px`, width: `${r.width}px`,
+    });
+    box.append(c);
+    c.animate([{ opacity: op }, { opacity: 0 }], { ...EASE, fill: 'forwards' }).onfinish = () => c.remove();
+  }
+}
+
+// `change`, with the sheet (anchored by its foot) growing or shrinking to its new
+// height rather than jumping there.
+function glideSheet(sheet, change) {
+  if (!moving() || sheet.hidden) { change(); return; }
+  const h = sheet.getBoundingClientRect().height;
+  change();
+  const h2 = sheet.getBoundingClientRect().height;
+  if (Math.abs(h2 - h) > 0.5) sheet.animate([{ height: `${h}px` }, { height: `${h2}px` }], EASE);
+}
 
 const scaleLabel = entry => `${ROOT_NAMES[entry.root - ROOT_BASE_MIDI]} ${SCALE_LABELS[entry.scale]}`;
 const linkTo = entry => `${location.origin}${location.pathname}#c=${entry.link}`;
+const isLoop = entry => entry.kind === 'loop';
+const what = entry => (isLoop(entry) ? 'loop' : 'song');
+// A name you gave it, or its genre.
+const titleOf = entry => entry.name || (entry.variation ? `${entry.genre} · VARIATION` : entry.genre);
+const lengthOf = entry => (isLoop(entry) ? `${entry.seconds}s` : clock(entry.seconds));
+const metaOf = entry => [entry.name ? entry.genre : null, scaleLabel(entry), `${entry.tempo} BPM`].filter(Boolean).join(' · ');
+// The kept entry for a link if there is one: it has the name.
+const freshest = entry => library.find(entry.link) ?? entry;
 
 function timeAgo(at) {
   const min = Math.round((Date.now() - at) / 60000);
@@ -1440,105 +1548,71 @@ function timeAgo(at) {
   return days === 1 ? 'YESTERDAY' : `${days} DAYS AGO`;
 }
 
-function libraryButton(label, title, onClick) {
-  const btn = document.createElement('button');
-  btn.className = 'header-btn';
-  btn.textContent = label;
-  btn.title = title;
-  btn.addEventListener('click', onClick);
-  return btn;
+function groupOf(at) {
+  if (new Date(at).toDateString() === new Date().toDateString()) return 'TODAY';
+  return Date.now() - at < 7 * 864e5 ? 'THIS WEEK' : 'EARLIER';
 }
 
-// Asks once more before `onSure`, for as long as the question stays up.
-function removeButton(onSure, what) {
-  let timer = 0;
-  const btn = libraryButton('REMOVE', `Take this ${what} out of your library`, () => {
-    if (timer) { clearTimeout(timer); onSure(); return; }
-    btn.textContent = 'SURE?';
-    timer = setTimeout(() => { timer = 0; btn.textContent = 'REMOVE'; }, 2500);
-  });
-  return btn;
+// The tab's entries. The heard lists are queues, so one played twice is there twice,
+// and not always in the order it was played: here each once, the latest first.
+function entriesFor(tab) {
+  if (tab !== 'heard') return library.kept.filter(e => (isLoop(e) ? 'loops' : 'songs') === tab);
+  const seen = new Set();
+  return [...library.recent, ...library.recentLoops]
+    .sort((a, b) => b.at - a.at)
+    .filter(e => !seen.has(e.link) && seen.add(e.link));
 }
 
-function libraryRow(entry) {
+// Every word somewhere in it: its name, genre, key, tempo or kind.
+function matches(entry, words) {
+  const text = [entry.name, entry.genre, scaleLabel(entry), `${entry.tempo} BPM`, `${Math.round(entry.tempo)}BPM`, what(entry), entry.variation ? 'variation' : '']
+    .join(' ').toUpperCase();
+  return words.every(w => text.includes(w));
+}
+
+// What's playing, as the library's links: Infinite's, or Edit's.
+function playingLink() {
+  if (currentMode === 'infinite') return infiniteRunning ? streamEntry?.link ?? null : null;
+  return manualPlaying ? shareConfig() : null;
+}
+
+function libraryRow(entry, playing) {
+  const shown = freshest(entry);
   const row = document.createElement('div');
-  row.className = 'library-row';
-  row.classList.toggle('current', entry.link === streamEntry?.link);
-  const about = document.createElement('div');
-  about.className = 'library-about';
+  row.className = 'lib-row';
+  row.dataset.link = row.dataset.key = entry.link;
+  row.classList.toggle('named', !!shown.name);
+  row.classList.toggle('current', entry.link === playing);
+  const play = document.createElement('button');
+  play.className = 'lib-play';
+  play.setAttribute('aria-label', `Play ${titleOf(shown)}`);
+  play.innerHTML = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4.5v15l12.5-7.5z"/></svg>';
+  play.addEventListener('click', () => playEntry(entry, play));
+  const open = document.createElement('button');
+  open.className = 'lib-open';
   const name = document.createElement('div');
-  name.className = 'library-name';
-  const what = entry.kind === 'loop' ? 'loop' : 'song';
-  name.textContent = what === 'loop' ? `${entry.genre} · LOOP` : entry.variation ? `${entry.genre} · VARIATION` : entry.genre;
+  name.className = 'lib-name';
+  name.textContent = titleOf(shown);
   const meta = document.createElement('div');
-  meta.className = 'library-meta';
-  // Each part whole, so a narrow row breaks between them, never inside one.
-  meta.append(...[scaleLabel(entry), `${entry.tempo} BPM`, clock(entry.seconds), timeAgo(entry.at)].flatMap((part, i) => {
-    const span = document.createElement('span');
-    span.textContent = i ? `· ${part}` : part;
-    return i ? [' ', span] : [span];
-  }));
-  about.append(name, meta);
-
-  const actions = document.createElement('div');
-  actions.className = 'library-actions';
-  const link = libraryButton('LINK', `Copy a link to this ${what}`, () => {
-    navigator.clipboard.writeText(linkTo(entry)).then(() => { link.textContent = 'COPIED!'; }).catch(() => { link.textContent = 'FAILED'; });
-    setTimeout(() => { link.textContent = 'LINK'; }, 1600);
-  });
-  const keep = library.isKept(entry.link)
-    ? removeButton(() => { library.unkeep(entry.link); showKept(); showLibrary(); }, what)
-    : libraryButton('KEEP', `Keep this ${what} in your library`, () => { library.keep(entry); showKept(); showLibrary(); });
-  // In LOOPS or SONGS, whichever it is.
-  const play = libraryButton('PLAY', `Play this ${what}`, () => {
-    const plan = planOf(entry);
-    if (!plan) return;
-    const kind = plan.loop ? 'loops' : 'songs';
-    if (kind === infiniteKind) goTo(() => played(plan), play);
-    else setKind(kind, () => played(plan));
-  });
-  actions.append(play, link, keep);
-  row.append(about, actions);
+  meta.className = 'lib-meta';
+  meta.textContent = metaOf(shown) + (libraryTab === 'heard' && library.isKept(entry.link) ? ' · KEPT' : '');
+  open.append(name, meta);
+  open.addEventListener('click', () => openDetail(entry));
+  const len = document.createElement('span');
+  len.className = 'lib-len';
+  len.textContent = lengthOf(entry);
+  row.append(play, open, len);
   return row;
 }
 
-function showLibrary() {
-  libraryTabs.forEach(b => {
-    const on = b.dataset.tab === libraryTab;
-    b.classList.toggle('active', on);
-    b.setAttribute('aria-pressed', String(on));
-    if (b.dataset.tab === 'kept') b.textContent = library.kept.length ? `KEPT ${library.kept.length}` : 'KEPT';
-  });
-  // The heard lists are queues, so one played twice is there twice, and not always
-  // in the order it was played. Here, songs and loops together, each once, the latest first.
-  const seen = new Set();
-  const heard = [...library.recent, ...library.recentLoops];
-  const entries = libraryTab === 'kept' ? library.kept
-    : heard.sort((a, b) => b.at - a.at).filter(e => !seen.has(e.link) && seen.add(e.link));
-  libraryList.replaceChildren(...entries.map(libraryRow));
-  libraryFoot.hidden = !canCopyLibrary || !(library.kept.length || heard.length);
-  if (arrived && libraryTab === 'kept') {
-    const note = document.createElement('div');
-    note.className = 'library-arrived';
-    const n = arrived.kept, m = arrived.recent;
-    note.textContent = n || m
-      ? `FROM YOUR OTHER BROWSER: ${n} KEPT${m ? ` AND ${m} HEARD` : ''}`
-      : 'FROM YOUR OTHER BROWSER: NOTHING NEW, IT WAS ALL HERE ALREADY';
-    libraryList.prepend(note);
-  }
-  if (entries.length) return;
-  const none = document.createElement('div');
-  none.className = 'library-none';
-  none.textContent = libraryTab === 'kept' ? 'Press KEEP while a song or loop plays, and it will be here.' : 'The songs and loops you hear in SONGS and LOOPS will be here.';
-  libraryList.append(none);
-}
-
-// What a library link brought (see move.js), said in the library until it's closed.
-let arrived = arrival;
-
-// COPY LIBRARY: the link is made after the press, and Safari only lets a page
-// write to the clipboard during one, so it's handed over as a promise of the
-// text, which Safari waits for.
+// COPY LIBRARY: every kept and heard one as a link, for a browser that isn't signed
+// in. The link is made after the press, and Safari only lets a page write to the
+// clipboard during one, so it's handed over as a promise of the text, which Safari
+// waits for.
+const libraryCopyBtn = document.createElement('button');
+libraryCopyBtn.className = 'kind-action';
+libraryCopyBtn.textContent = 'COPY LIBRARY';
+libraryCopyBtn.title = 'Copy a link that brings all of these into another browser';
 libraryCopyBtn.addEventListener('click', () => {
   const link = libraryLink();
   const done = ok => {
@@ -1551,8 +1625,436 @@ libraryCopyBtn.addEventListener('click', () => {
   write.then(() => done(true), err => { console.error(err); done(false); });
 });
 
+// What a library link brought (see move.js), said in the library until it's closed.
+let arrived = arrival;
+
+// `how`: 'fade' for another tab (a different list, so it fades in as one), 'still'
+// as the page opens (the page fades in), or by default each row moving as reflow says.
+function renderLibrary(how) {
+  const songs = library.kept.filter(e => !isLoop(e)).length, loops = library.kept.length - songs;
+  libTabs.forEach(b => {
+    const on = b.dataset.tab === libraryTab;
+    b.classList.toggle('active', on);
+    b.setAttribute('aria-pressed', String(on));
+    const n = { songs, loops }[b.dataset.tab];
+    b.textContent = b.dataset.tab.toUpperCase() + (n ? ` ${n}` : '');
+  });
+  const words = libSearch.value.toUpperCase().split(/\s+/).filter(Boolean);
+  const entries = entriesFor(libraryTab).filter(e => !words.length || matches(freshest(e), words));
+  const playing = playingLink();
+  const out = [];
+  if (arrived) {
+    const note = document.createElement('div');
+    note.className = 'lib-note';
+    const n = arrived.kept, m = arrived.recent;
+    note.textContent = n || m ? `FROM YOUR OTHER BROWSER: ${n} KEPT${m ? ` AND ${m} HEARD` : ''}`
+      : 'FROM YOUR OTHER BROWSER: NOTHING NEW, IT WAS ALL HERE ALREADY';
+    out.push(note);
+  }
+  let group = null;
+  for (const e of entries) {
+    const g = groupOf(e.at ?? 0);
+    if (g !== group) {
+      const head = document.createElement('div');
+      head.className = 'lib-group';
+      head.textContent = head.dataset.key = group = g;
+      out.push(head);
+    }
+    out.push(libraryRow(e, playing));
+  }
+  if (!entries.length) {
+    const none = document.createElement('div');
+    none.className = 'lib-none';
+    none.textContent = words.length ? 'NOTHING MATCHES'
+      : libraryTab === 'heard' ? 'THE SONGS AND LOOPS YOU HEAR IN SONGS AND LOOPS WILL BE HERE'
+      : `PRESS KEEP WHILE A ${libraryTab === 'songs' ? 'SONG' : 'LOOP'} PLAYS, AND IT WILL BE HERE`;
+    out.push(none);
+  }
+  if (canCopyLibrary && (library.kept.length || library.recent.length || library.recentLoops.length)) {
+    const foot = document.createElement('div');
+    foot.className = 'lib-foot';
+    foot.append(libraryCopyBtn);
+    out.push(foot);
+  }
+  const draw = () => libList.replaceChildren(...out);
+  if (how === 'still' || !libraryShown) draw();
+  else if (how === 'fade') { draw(); if (moving()) libList.animate([{ opacity: 0, transform: 'translateY(8px)' }, { opacity: 1, transform: 'none' }], EASE); }
+  else reflow(libList, draw);
+}
+
+// Which row is playing, without drawing the list again (a press's progress bar is on it).
+function markPlaying() {
+  if (!libraryShown) return;
+  const playing = playingLink();
+  for (const row of libList.querySelectorAll('.lib-row')) row.classList.toggle('current', row.dataset.link === playing);
+}
+
+function setLibraryShown(on) {
+  if (on === libraryShown) return;
+  libraryShown = on;
+  if (on) {
+    showSheet(null);
+    clearTimeout(pageSheetGone);
+    showLibrarySheet(null, true); // one left from the last time, still going with the page
+    renderLibrary('still');
+    updateMini(true);
+    miniTimer = setInterval(updateMini, 250);
+  } else {
+    clearInterval(miniTimer);
+    // A sheet open goes with the page, as it fades, and is put away after.
+    if (detailEl.contains(document.activeElement)) document.activeElement.blur(); // a name being typed is kept
+    detailLink = null;
+    if (libSheet) {
+      libSheet = null;
+      if (moving()) pageSheetGone = setTimeout(() => showLibrarySheet(null, true), 300);
+      else showLibrarySheet(null, true);
+    }
+    arrived = null;
+  }
+  showView();
+}
+let pageSheetGone = 0;
+
+libTabs.forEach(b => b.addEventListener('click', () => {
+  if (b.dataset.tab === libraryTab) return;
+  libraryTab = b.dataset.tab;
+  libList.scrollTop = 0;
+  renderLibrary('fade');
+}));
+libSearch.addEventListener('input', renderLibrary);
+library.onChange(() => {
+  showKept();
+  showManualKept();
+  if (!libraryShown) return;
+  renderLibrary();
+  if (detailLink) openDetail({ link: detailLink }, true);
+});
+
+// Plays in LOOPS or SONGS, whichever it is, from wherever: Edit's music stops first,
+// as it does when you go to LOOPS or SONGS. The library stays open over it.
+function playEntry(entry, btn) {
+  const plan = planOf(entry);
+  if (!plan) return;
+  if (currentMode === 'manual') {
+    if (manualPlaying) stopManualPlayback();
+    currentMode = 'infinite';
+    showView();
+  }
+  const kind = plan.loop ? 'loops' : 'songs';
+  if (kind === infiniteKind) goTo(() => played(plan), btn);
+  else setKind(kind, () => played(plan));
+}
+
+// Into Edit, as its link opens it, whatever was playing stopped.
+function openInEdit(entry) {
+  const cfg = decodeConfig(entry.link);
+  if (!cfg) return;
+  if (infiniteRunning) stopInfinite();
+  if (manualPlaying) stopManualPlayback();
+  applyConfig(cfg);
+  linked = shareConfig();
+  history.replaceState(null, '', `#c=${linked}`);
+  currentMode = 'manual';
+  setLibraryShown(false);
+  showView();
+}
+
+// ── The sheet over the list: one entry, or the account ──
+// It moves as Infinite's sheets do: rising 16 px as it fades in, sinking as it fades
+// out, the scrim fading with it. One replacing the other just swaps. `now`: no move
+// (a sheet put away after the page has faded).
+let libSheet = null;
+const libOut = new Map(); // a sheet or the scrim fading out → its animation
+function showLibrarySheet(sheet, now = false) {
+  const was = libSheet;
+  libSheet = sheet;
+  for (const [x, a] of libOut) { a.cancel(); x.hidden = true; }
+  libOut.clear();
+  const move = moving() && !now && libraryShown;
+  const out = x => {
+    if (!move) { x.hidden = true; return; }
+    const a = x.animate(x === libScrim ? [{ opacity: 1 }, { opacity: 0 }]
+      : [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateY(16px)' }], { ...EASE, fill: 'forwards' });
+    libOut.set(x, a);
+    a.onfinish = () => { libOut.delete(x); x.hidden = true; a.cancel(); };
+  };
+  for (const s of [detailEl, accountEl]) {
+    if (s === sheet) continue;
+    if (s === was && !s.hidden && !sheet) out(s); else s.hidden = true;
+  }
+  if (sheet && sheet !== was) {
+    sheet.hidden = false;
+    if (move) sheet.animate([{ opacity: 0, transform: 'translateY(16px)' }, { opacity: 1, transform: 'none' }], EASE);
+  }
+  if (sheet && libScrim.hidden) { libScrim.hidden = false; if (move) fadeIn(libScrim); }
+  else if (!sheet && !libScrim.hidden) out(libScrim);
+}
+function closeLibrarySheet() {
+  if (detailEl.contains(document.activeElement)) document.activeElement.blur(); // a name being typed is kept
+  detailLink = null;
+  showLibrarySheet(null);
+}
+libScrim.addEventListener('click', closeLibrarySheet);
+detailClose.addEventListener('click', closeLibrarySheet);
+accountClose.addEventListener('click', closeLibrarySheet);
+
+// `again`: the same entry, after a change elsewhere (a sync): what you're typing stays.
+function openDetail(entry, again = false) {
+  const kept = library.find(entry.link);
+  const e = kept ?? entriesFor('heard').find(x => x.link === entry.link);
+  if (!e) { closeLibrarySheet(); return; } // taken out on another device
+  detailLink = e.link;
+  detailEl.setAttribute('aria-label', what(e) === 'loop' ? 'Loop' : 'Song');
+  detailTitle.textContent = titleOf(e);
+  detailMeta.textContent = [metaOf(e), `${what(e).toUpperCase()} · ${lengthOf(e)}`, kept ? `KEPT ${timeAgo(e.at)}` : `HEARD ${timeAgo(e.at)}`].join(' · ');
+  // Kept from the sheet, NAME comes in; the sheet grows to it rather than jumping.
+  if (again && detailNameRow.hidden === !!kept && !detailEl.hidden) {
+    glideSheet(detailEl, () => { detailNameRow.hidden = !kept; });
+    if (kept && moving()) fadeIn(detailNameRow);
+  } else detailNameRow.hidden = !kept;
+  if (!again || document.activeElement !== detailName) detailName.value = kept?.name ?? '';
+  detailKeep.textContent = kept ? 'REMOVE' : 'KEEP';
+  detailKeep.classList.remove('pending');
+  clearTimeout(removing);
+  removing = 0;
+  if (!again) showLibrarySheet(detailEl);
+}
+
+const detailEntry = () => library.find(detailLink) ?? entriesFor('heard').find(x => x.link === detailLink);
+detailName.addEventListener('change', () => { if (detailLink) library.rename(detailLink, detailName.value); });
+detailName.addEventListener('keydown', e => { if (e.key === 'Enter') detailName.blur(); });
+detailPlay.addEventListener('click', () => { const e = detailEntry(); if (e) { closeLibrarySheet(); playEntry(e, null); } });
+detailEdit.addEventListener('click', () => { const e = detailEntry(); if (e) { closeLibrarySheet(); openInEdit(e); } });
+detailCopy.addEventListener('click', () => {
+  const e = detailEntry();
+  if (!e) return;
+  navigator.clipboard.writeText(linkTo(e)).then(() => { detailCopy.textContent = 'COPIED!'; }, () => { detailCopy.textContent = 'FAILED'; });
+  setTimeout(() => { detailCopy.textContent = 'COPY LINK'; }, 1600);
+});
+// KEEP, or REMOVE: twice, since one found by luck may not come round again.
+let removing = 0;
+detailKeep.addEventListener('click', () => {
+  const e = detailEntry();
+  if (!e) return;
+  if (!library.isKept(e.link)) { library.keep(e); openDetail(e, true); return; }
+  if (!removing) {
+    detailKeep.textContent = 'SURE?';
+    removing = setTimeout(() => { removing = 0; detailKeep.textContent = 'REMOVE'; }, 2500);
+    return;
+  }
+  clearTimeout(removing);
+  removing = 0;
+  library.unkeep(e.link);
+  closeLibrarySheet();
+});
+
+// ── The mini-player: whatever plays under the library, and its PLAY and NEXT ──
+let miniTimer = 0;
+// It opens up from the foot of the list as something starts, and folds away when
+// it stops, the list growing and shrinking with it. `still`: as the page opens.
+let miniShown = false, miniMove = null;
+function showMini(on, still) {
+  if (on === miniShown) return;
+  miniShown = on;
+  miniMove?.cancel();
+  miniMove = null;
+  if (on) miniPlayer.hidden = false;
+  if (still || !moving() || !libraryShown) { miniPlayer.hidden = !on; return; }
+  const frames = [{ height: '0px', opacity: 0 }, { height: '64px', opacity: 1 }];
+  miniMove = miniPlayer.animate(on ? frames : frames.reverse(), EASE);
+  if (!on) miniMove.onfinish = () => { miniPlayer.hidden = true; miniMove = null; };
+}
+function updateMini(still = false) {
+  const infinite = currentMode === 'infinite' && infiniteRunning, edit = currentMode === 'manual' && manualPlaying;
+  showMini(infinite || edit, still);
+  let title = '', where = '', label = '';
+  if (infinite) {
+    title = nowPlaying[0].textContent;
+    where = nowPlaying[2].textContent;
+    label = startBtn.textContent;
+  } else if (edit) {
+    title = activeGenre?.name ?? 'EDIT';
+    where = `EDIT · ${manualStatus.textContent}`;
+    label = manualPlayBtn.textContent;
+  }
+  for (const [el, text] of [[miniTitle, title], [miniWhere, where], [miniPlay, label]]) if (el.textContent !== text) el.textContent = text;
+  miniNext.hidden = !infinite;
+  const playing = playingLink();
+  if (playing !== markedPlaying) { markedPlaying = playing; markPlaying(); }
+}
+let markedPlaying = null;
+miniPlay.addEventListener('click', () => {
+  if (currentMode === 'infinite') startBtn.click(); else manualPlayBtn.click();
+  updateMini();
+});
+miniNext.addEventListener('click', () => nextBtn.click());
+
+// ── Signing in, and letting people in ──
+// The account button by LIBRARY says where things stand; pressed, the sheet: an email,
+// then the code sent to it; then, until you're let in, who you are, so the owner
+// knows; once in, how the sync stands, and for the owner, who's asking to join.
+let accountStep = 'email'; // signed out: 'email' or 'code'
+let accountEmail = '';
+let accountError = '';
+let accountBusy = false;
+
+function accountLabel() {
+  if (cloud.status === 'out') return { text: 'SIGN IN', dot: false };
+  if (cloud.status === 'checking') return { text: 'SIGNING IN', dot: false };
+  if (cloud.status === 'waiting') return { text: 'WAITING', dot: false };
+  if (cloud.status === 'denied') return { text: 'NOT LET IN', dot: false };
+  if (cloud.offline) return { text: 'OFFLINE', dot: true, off: true };
+  return { text: cloud.syncing ? 'SYNCING' : 'SYNCED', dot: true };
+}
+function showAccountBtn() {
+  accountBtn.hidden = !cloud.enabled;
+  if (!cloud.enabled) return;
+  const { text, dot, off } = accountLabel();
+  accountBtn.classList.toggle('off', !!off);
+  accountBtn.replaceChildren(...(dot ? [Object.assign(document.createElement('span'), { className: 'dot', textContent: '●', ariaHidden: 'true' })] : []), text);
+  accountBtn.title = cloud.status === 'in' ? `Signed in as ${cloud.email}` : cloud.status === 'out' ? 'Keep your library on every device' : '';
+}
+
+const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+const action = (text, onClick, on = false, cls = 'kind-action') => {
+  const b = el('button', { className: cls + (on ? ' on' : ''), textContent: text });
+  b.addEventListener('click', onClick);
+  return b;
+};
+const keyed = (e, key) => { e.dataset.key = key; return e; };
+const field = (label, input) => el('label', { className: 'lib-field' }, label, input);
+
+// Runs `job` with the sheet's buttons held, and says what went wrong if it did.
+async function accountDo(job) {
+  if (accountBusy) return;
+  accountBusy = true;
+  accountError = '';
+  for (const b of accountBody.querySelectorAll('button')) b.disabled = true;
+  try { await job(); } catch (err) { accountError = err.message; }
+  accountBusy = false;
+  renderAccount();
+}
+
+// Each screen of it (signing in, the code, waiting, in) crossfades into the next, the
+// sheet growing or shrinking to it; on the same screen, rows move as reflow says
+// (someone let in glides from ASKING to LET IN).
+let accountScreen = '';
+function renderAccount() {
+  const s = cloud.status;
+  const out = [];
+  let heading = '';
+  if (s === 'out' && accountStep === 'email') {
+    heading = 'SIGN IN';
+    const email = el('input', { type: 'email', value: accountEmail, placeholder: 'YOU@EXAMPLE.COM', autocomplete: 'email', spellcheck: false, required: true });
+    const send = () => accountDo(async () => {
+      accountEmail = email.value.trim();
+      if (!/^\S+@\S+\.\S+$/.test(accountEmail)) throw new Error('THAT EMAIL DOESN\'T LOOK RIGHT');
+      await cloud.sendCode(accountEmail);
+      accountStep = 'code';
+    });
+    email.addEventListener('keydown', e => { if (e.key === 'Enter') send(); });
+    out.push(
+      el('p', { className: 'lib-text', textContent: 'Sign in to keep your songs and loops on every device. We\'ll email you a code. No password.' }),
+      field('EMAIL', email),
+      action('SEND CODE', send, true, 'kind-action lib-wide'),
+      el('p', { className: 'lib-small', textContent: 'New here? Orrery\'s owner lets people in by hand. Until then, what you keep stays in this browser.' }),
+    );
+    queueMicrotask(() => email.focus());
+  } else if (s === 'out') {
+    heading = 'ENTER THE CODE';
+    const code = el('input', { className: 'code', inputMode: 'numeric', autocomplete: 'one-time-code', placeholder: '000000', maxLength: 12, spellcheck: false });
+    const go = () => accountDo(async () => {
+      await cloud.signIn(accountEmail, code.value);
+      accountStep = 'email';
+    });
+    code.addEventListener('keydown', e => { if (e.key === 'Enter') go(); });
+    out.push(
+      el('p', { className: 'lib-text', textContent: `A code is on its way to ${accountEmail}. It works for an hour. If it isn't there, look in spam.` }),
+      field('CODE', code),
+      action('SIGN IN', go, true, 'kind-action lib-wide'),
+      el('div', { className: 'lib-links' },
+        action('← OTHER EMAIL', () => { accountStep = 'email'; accountError = ''; renderAccount(); }, false, 'lib-link'),
+        action('SEND AGAIN', () => accountDo(() => cloud.sendCode(accountEmail)), false, 'lib-link')),
+    );
+    queueMicrotask(() => code.focus());
+  } else if (s === 'checking') {
+    heading = 'SIGNING IN';
+    out.push(el('p', { className: 'lib-text', textContent: 'One moment…' }));
+  } else if (s === 'waiting') {
+    heading = 'WAITING TO BE LET IN';
+    const name = el('input', { value: cloud.name, placeholder: 'YOUR NAME', maxLength: 80, autocomplete: 'name' });
+    const save = () => accountDo(() => cloud.introduce(name.value));
+    name.addEventListener('keydown', e => { if (e.key === 'Enter') save(); });
+    out.push(
+      el('p', { className: 'lib-text', textContent: `You're signed in as ${cloud.email}, and waiting for Orrery's owner to let you in. Until then, what you keep stays in this browser, and it all comes with you once you're in.` }),
+      field('WHO ARE YOU? SO THE OWNER KNOWS', name),
+      action(cloud.name ? 'SAVED. CHANGE IT' : 'SAVE', save, false, 'kind-action lib-wide'),
+      el('div', { className: 'lib-links' }, action('CHECK AGAIN', () => accountDo(() => cloud.refresh()), false, 'lib-link'), action('SIGN OUT', () => accountDo(() => cloud.signOut()), false, 'lib-link')),
+    );
+  } else if (s === 'denied') {
+    heading = 'NOT LET IN';
+    out.push(
+      el('p', { className: 'lib-text', textContent: `You're signed in as ${cloud.email}, but this library isn't open to you. What you keep stays in this browser, as it always has.` }),
+      el('div', { className: 'lib-links' }, el('span'), action('SIGN OUT', () => accountDo(() => cloud.signOut()), false, 'lib-link')),
+    );
+  } else {
+    heading = cloud.admin ? 'YOUR LIBRARY, AND WHO SHARES ORRERY' : 'YOUR ACCOUNT';
+    const state = cloud.offline ? 'COULDN\'T REACH IT. KEPT HERE, SYNCS LATER'
+      : cloud.syncing ? 'SYNCING…' : cloud.synced ? `SYNCED ${timeAgo(cloud.synced)}` : 'SYNCED';
+    out.push(
+      el('p', { className: 'lib-text', textContent: `Signed in as ${cloud.email}. What you keep is on every device you sign in on.` }),
+      el('div', { className: 'account-status' },
+        el('span', {}, el('span', { className: 'dot', textContent: '● ' }), `${state} · ${library.kept.length} KEPT`),
+        action('SIGN OUT', () => accountDo(() => cloud.signOut()), false, 'kind-action')),
+    );
+    if (cloud.admin) {
+      const by = st => cloud.people.filter(p => p.status === st);
+      const person = (p, buttons) => keyed(el('div', { className: 'person' },
+        el('div', { className: 'person-name', textContent: p.name ? p.name.toUpperCase() : '(NO NAME GIVEN)' }),
+        el('div', { className: 'person-email', textContent: `${p.email} · ASKED ${timeAgo(Date.parse(p.asked_at))}` }),
+        el('div', { className: 'person-actions' }, ...buttons)), p.id);
+      const head = (key, text) => keyed(el('div', { className: 'people-head', textContent: text }), key);
+      const decide = (p, st) => () => accountDo(() => cloud.decide(p.id, st));
+      const asking = by('pending'), inside = by('approved'), out_ = by('denied');
+      out.push(head('asking', `ASKING TO JOIN · ${asking.length}`));
+      if (!asking.length) out.push(el('p', { className: 'lib-small', textContent: 'Nobody waiting. Anyone who signs in shows up here until you let them in or not.' }));
+      for (const p of asking) out.push(person(p, [action('LET IN', decide(p, 'approved'), true), action('NO', decide(p, 'denied'))]));
+      if (inside.length) {
+        out.push(head('in', `LET IN · ${inside.length}`));
+        for (const p of inside) out.push(person(p, [action('TAKE OUT', decide(p, 'denied'))]));
+      }
+      if (out_.length) {
+        out.push(head('out', `NOT LET IN · ${out_.length}`));
+        for (const p of out_) out.push(person(p, [action('LET IN', decide(p, 'approved'))]));
+      }
+    }
+  }
+  if (accountError) out.push(el('p', { className: 'lib-err', textContent: accountError, role: 'alert' }));
+  const screen = heading, draw = () => { accountHeading.textContent = heading; accountBody.replaceChildren(...out); };
+  if (libSheet !== accountEl || accountEl.hidden || !moving()) draw();
+  else if (screen !== accountScreen) {
+    glideSheet(accountEl, draw);
+    for (const x of [accountHeading, accountBody]) fadeIn(x);
+  } else glideSheet(accountEl, () => reflow(accountBody, draw));
+  accountScreen = screen;
+}
+
+accountBtn.addEventListener('click', () => {
+  if (libSheet === accountEl) { closeLibrarySheet(); return; }
+  accountError = '';
+  renderAccount();
+  showLibrarySheet(accountEl);
+  if (cloud.status !== 'out') cloud.refresh();
+});
+// What the sync says, as it says it: the sheet is drawn again unless you're typing in it.
+cloud.onChange(() => {
+  showAccountBtn();
+  if (libSheet === accountEl && !accountBody.contains(document.activeElement)) renderAccount();
+});
+showAccountBtn();
+
 // ─── Infinite's sheets ────────────────────────────────────────────────────────
-// The library and the genre picker: one open at a time, in the stack above the
+// MORE's and the genre picker: one open at a time, in the stack above the
 // transport, with what's under the transport folded away while it's open (see
 // .sheet-open). They move as Edit's panel does: a sheet rises 16 px as it fades
 // in and sinks as it fades out, and the transport glides to its new place rather
@@ -1561,19 +2063,17 @@ libraryCopyBtn.addEventListener('click', () => {
 // is lifted out of the stack where it is and fades there, as the transport glides
 // up under it (a fade first and the glide after felt like two things happening).
 // One sheet replacing the other just swaps, the transport staying put.
-let sheetShown = null; // 'menu', 'library', 'genres' or null: what's open, whatever is still fading
+let sheetShown = null; // 'menu', 'genres' or null: what's open, whatever is still fading
 const sheetOut = new Map(); // a sheet fading out → its animation
 const infiniteControlsEl = document.getElementById('infinite-controls');
 const SHEET_ROWS = [stateEl];
-const moving = () => !matchMedia('(prefers-reduced-motion: reduce)').matches;
-const sheetEl = n => (n === 'library' ? libraryEl : n === 'genres' ? genrePickerEl : songMenuEl);
+const sheetEl = n => (n === 'genres' ? genrePickerEl : songMenuEl);
 
 function applySheet(n) {
-  libraryEl.hidden = n !== 'library';
   genrePickerEl.hidden = n !== 'genres';
   songMenuEl.hidden = n !== 'menu';
   infiniteUi.classList.toggle('sheet-open', !!n);
-  for (const [btn, name] of [[libraryBtn, 'library'], [genresBtn, 'genres'], [moreBtn, 'menu']]) {
+  for (const [btn, name] of [[genresBtn, 'genres'], [moreBtn, 'menu']]) {
     btn.setAttribute('aria-expanded', String(n === name));
   }
 }
@@ -1617,9 +2117,7 @@ function showSheet(n) {
   const was = sheetShown;
   if (n === was) return;
   sheetShown = n;
-  if (was === 'library') arrived = null;
   if (was === 'genres' && !shown.size) shown = chosenOnScreen();
-  if (n === 'library') showLibrary();
   if (n === 'genres') showGenrePicker();
   // Opened again while one is still fading out: that one goes at once.
   for (const [el, a] of sheetOut) { a.cancel(); el.hidden = true; unlift(el); }
@@ -1631,7 +2129,6 @@ function showSheet(n) {
   glide(() => { applySheet(null); pin(); });
   sinkOut(el);
 }
-function setLibraryOpen(open) { showSheet(open ? 'library' : sheetShown === 'library' ? null : sheetShown); }
 
 // ─── The genre picker ─────────────────────────────────────────────────────────
 // Which genres SONGS draws from. Stored as the ones turned off, so a genre added
@@ -1701,13 +2198,14 @@ genrePickerNone.addEventListener('click', () => { choose(new Set()); showGenrePi
 function setGenrePickerOpen(open) { showSheet(open ? 'genres' : sheetShown === 'genres' ? null : sheetShown); }
 genresBtn.addEventListener('click', () => setGenrePickerOpen(sheetShown !== 'genres'));
 genrePickerClose.addEventListener('click', () => setGenrePickerOpen(false));
-window.addEventListener('keydown', e => { if (e.key === 'Escape' && sheetShown) showSheet(null); });
+window.addEventListener('keydown', e => {
+  if (e.key !== 'Escape') return;
+  if (libSheet) closeLibrarySheet();
+  else if (sheetShown) showSheet(null);
+});
 showGenrePicker();
-libraryBtn.addEventListener('click', () => setLibraryOpen(sheetShown !== 'library'));
-libraryCloseBtn.addEventListener('click', () => setLibraryOpen(false));
 moreBtn.addEventListener('click', () => showSheet(sheetShown === 'menu' ? null : 'menu'));
 songMenuClose.addEventListener('click', () => showSheet(null));
-libraryTabs.forEach(b => b.addEventListener('click', () => { libraryTab = b.dataset.tab; showLibrary(); }));
 
 // LOOPS / SONGS. A switch while playing starts the other straight away (with `first`,
 // if given, as the first); while paused, it lets go of what was paused, and PLAY
@@ -2515,8 +3013,15 @@ startAnimation();
 setForm(manualForm);
 showFeel();
 
-// Opened with a library link: the library, saying what came.
-if (arrival) { libraryTab = 'kept'; setLibraryOpen(true); }
+// Opened with a library link: the library, saying what came, there from the start
+// rather than fading in (as a song's link opens straight into Edit).
+if (arrival) {
+  const still = [libraryPage, document.getElementById('lib-inner'), infiniteUi];
+  for (const x of still) x.style.transition = 'none';
+  setLibraryShown(true);
+  void libraryPage.offsetWidth;
+  for (const x of still) x.style.transition = '';
+}
 
 // Restore config from URL hash (after all UI is wired)
 const _hashMatch = location.hash.match(/[#&]c=([A-Za-z0-9\-_]+)/);

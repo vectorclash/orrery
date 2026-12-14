@@ -151,7 +151,7 @@
     }
 
     /* ─── The dock ────────────────────────────────────────────────────────── */
-    /* LOOPS · SONGS · EDIT and the kaleidoscope, along the bottom like an app's
+    /* LOOPS · SONGS · EDIT · LIBRARY and the kaleidoscope, along the bottom like an app's
        tab bar: on a phone a bar across the screen's foot, on wider screens a
        strip under the transport. Everything else stands on it: --dock-h is
        how far its top is from the bottom of the screen. Centred with auto
@@ -190,6 +190,8 @@
       touch-action: manipulation;
     }
     .dock-btn svg { display: block; width: 20px; height: 20px; }
+    /* An icon, not a word: narrower, so the four words fit on a phone. */
+    #kaleido-btn { flex: 0 0 52px; }
     @media (hover: hover) { .dock-btn:hover { color: var(--ink-1); } }
     .dock-btn.active { color: var(--ink-1); border-top-color: var(--line-sel); }
     /* The kaleidoscope is a switch, not a place: lit when on, with no edge. */
@@ -199,13 +201,14 @@
       :root { --dock-h: calc(66px + env(safe-area-inset-bottom, 0px)); }
       #dock {
         bottom: calc(24px + env(safe-area-inset-bottom, 0px));
-        width: 480px;
+        width: 560px;
         margin: 0 auto;
         padding: 0;
         background: var(--chip);
         border: 1px solid var(--line-2);
       }
       .dock-btn { height: 40px; margin: 0; border-top: none; font-size: 11px; }
+      #kaleido-btn { flex-basis: 64px; }
       .dock-btn + .dock-btn { border-left: 1px solid var(--line-2); }
       .dock-btn.active { background: var(--sel); }
     }
@@ -358,17 +361,15 @@
     #state-line .np-title { font-size: 13px; letter-spacing: 0.2em; color: var(--ink-1); }
     #state-line .np-players { display: none; }
 
-    /* LOOPS' and SONGS' tools, between what's playing and the transport: GENRES, LIBRARY,
+    /* LOOPS' and SONGS' tools, between what's playing and the transport: GENRES,
        KEEP and MORE, each an icon with its name under it, as in an app's
-       toolbar. KEEP's heart fills once the song is kept; a tool whose sheet
-       is open is lit, with a bar under its name, and closes it again.
-       The four sit on the dock's columns, each over the one below it, so the
-       two rows read as one grid: a quarter of the dock's width each, centred,
-       so GENRES and LIBRARY alone sit over SONGS and EDIT. On a phone the row
-       reaches out past #infinite-ui's 16px to the dock's 6px edges.
-       The icons are drawn to one optical size: each fills about 16-17.5 of
-       its 24 box, centred on 12, with the 1.5 stroke throughout. MORE's dots
-       sit in a circle so they weigh as much as a heart or a grid. */
+       toolbar. KEEP's heart fills once it's kept; a tool whose sheet is open
+       is lit, with a bar under its name, and closes it again. A quarter of
+       the row each, centred: GENRES alone in the middle until something plays.
+       On a phone the row reaches out past #infinite-ui's 16px to the dock's
+       6px edges. The icons are drawn to one optical size: each fills about
+       16-17.5 of its 24 box, centred on 12, with the 1.5 stroke throughout.
+       MORE's dots sit in a circle so they weigh as much as a heart or a grid. */
     #song-tools {
       display: flex;
       justify-content: center;
@@ -457,13 +458,13 @@
     .kind-action.on { color: var(--ink-1); background: var(--sel); border-color: var(--line-sel); }
 
 
-    /* ─── Library ─────────────────────────────────────────────────────────── */
+    /* ─── Infinite's sheets ────────────────────────────────────────────────── */
     /* A sheet in the stack, just above the transport: what's under the
        transport folds away while it's open, so the transport drops to the
        bottom and stays in reach, with nothing behind the sheet showing
        through. Its height is what's left between the logo and the transport.
-       MORE's sheet and the genre picker are the same kind of sheet. */
-    #library, #genre-picker, #song-menu {
+       MORE's sheet and the genre picker. */
+    #genre-picker, #song-menu {
       --transport-h: calc(1.15 * clamp(18px, 5vw, 28px) + 2 * clamp(14px, 3.6vw, 20px) + 2px);
       --ui-bottom: calc(var(--dock-h) + 20px);
       pointer-events: all;
@@ -529,15 +530,7 @@
     #song-menu .menu-item.recording { color: #dcbcbc; border-color: var(--line-3); }
     #song-menu .menu-item.pending { color: #e0ecf6; border-color: var(--line-3); }
     @media (hover: hover) { #song-menu .menu-item:hover:not(:disabled) { color: var(--ink-1); } }
-    #library-head {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 10px;
-      padding: 12px clamp(14px, 3.5vw, 22px);
-      border-bottom: 1px solid var(--line-3);
-    }
-    /* The genre picker: one sheet like the library, every genre a toggle. */
+    /* The genre picker: one sheet like MORE's, every genre a toggle. */
     #genre-picker-head {
       display: flex;
       justify-content: space-between;
@@ -557,59 +550,6 @@
       padding: 10px clamp(14px, 3.5vw, 22px);
       border-top: 1px solid var(--line-3);
       text-align: center;
-    }
-    #library-foot {
-      display: flex;
-      justify-content: center;
-      padding: 10px clamp(14px, 3.5vw, 22px);
-      border-top: 1px solid var(--line-3);
-    }
-    #library-head .kind-toggle { background: transparent; }
-    .library-arrived {
-      padding: 14px 0 2px;
-      font-size: 11px;
-      letter-spacing: 0.12em;
-      color: var(--ink-1);
-    }
-    #library-list {
-      overflow-y: auto;
-      overscroll-behavior: contain;
-      min-height: 96px;
-      padding: 0 clamp(14px, 3.5vw, 22px);
-    }
-    .library-row {
-      display: flex;
-      flex-wrap: wrap;
-      justify-content: space-between;
-      align-items: center;
-      gap: 8px 14px;
-      padding: 12px 0;
-      border-bottom: 1px solid var(--line-3);
-    }
-    .library-row:last-child { border-bottom: none; }
-    .library-about { flex: 1 1 200px; min-width: 0; }
-    .library-name {
-      font-size: 12px;
-      letter-spacing: 0.14em;
-      color: var(--ink-2);
-    }
-    .library-row.current .library-name { color: var(--ink-1); }
-    .library-row.current .library-name::after { content: ' · PLAYING'; color: var(--line-1); }
-    .library-meta {
-      font-size: 11px;
-      letter-spacing: 0.04em;
-      color: var(--ink-3);
-      margin-top: 5px;
-    }
-    .library-meta span { white-space: nowrap; }
-    .library-actions { display: flex; gap: 6px; flex-shrink: 0; }
-    .library-actions .header-btn:last-child { min-width: 80px; } /* KEEP, REMOVE and SURE? line up */
-    .library-none {
-      padding: 32px 0;
-      text-align: center;
-      font-size: 11px;
-      letter-spacing: 0.12em;
-      color: var(--ink-3);
     }
     #form-row .kind-toggle, #composer-row .kind-toggle, #rhythm-row .kind-toggle { background: transparent; }
     #loop-fit { font-size: 11px; letter-spacing: 0.1em; color: var(--ink-3); }
@@ -1122,13 +1062,224 @@
         --pad: 14px;
       }
       #infinite-ui { bottom: calc(var(--dock-h) + 16px); }
-      #library, #genre-picker, #song-menu { --ui-bottom: calc(var(--dock-h) + 16px); }
-      /* On a phone the row's buttons go under its name, as one strip the
-         width of the row, rather than bunched at the left. */
-      .library-actions { flex: 1 1 100%; display: grid; grid-template-columns: repeat(3, 1fr); }
-      .library-actions .header-btn:last-child { min-width: 0; }
+      #genre-picker, #song-menu { --ui-bottom: calc(var(--dock-h) + 16px); }
       .ctrl-row { gap: 10px; }
     }
+
+    /* ─── The library ─────────────────────────────────────────────────────── */
+    /* LIBRARY in the dock: a page over the scene, the logo and the dock left
+       on top of it. Kept songs and loops each a tab, and what was heard; a row
+       plays with its button and opens a sheet with the rest. The mini-player
+       at its foot is whatever plays under it. One column, centred on a wide
+       screen. It comes and goes as the modes do (see #infinite-ui): a fade, its
+       column rising 16 px on the way in and sinking on the way out, and hidden
+       once faded, so nothing in it can be clicked or tabbed to. */
+    #library-page {
+      pointer-events: all;
+      position: fixed;
+      inset: 0;
+      z-index: 1;
+      background: rgba(5, 7, 12, 0.94);
+      text-align: left;
+      visibility: hidden;
+      opacity: 0;
+      transition: opacity 0.3s ease, visibility 0s linear 0.3s;
+    }
+    #library-page.shown {
+      visibility: visible;
+      opacity: 1;
+      transition: opacity 0.3s ease, visibility 0s linear 0s;
+    }
+    #lib-inner {
+      position: absolute;
+      top: 0;
+      bottom: var(--dock-h);
+      left: 0;
+      right: 0;
+      max-width: 640px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      padding: 76px calc(20px + env(safe-area-inset-right, 0px)) 0 calc(20px + env(safe-area-inset-left, 0px));
+      transform: translateY(16px);
+      transition: transform 0.3s ease;
+    }
+    #library-page.shown #lib-inner { transform: none; }
+    @media (min-width: 760px) { #lib-inner { bottom: calc(var(--dock-h) + 12px); padding-top: 84px; } }
+    #lib-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+    #lib-title { margin: 0; font-weight: normal; font-size: 20px; letter-spacing: 0.3em; color: var(--ink-1); }
+    #account-btn { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
+    #account-btn .dot { color: var(--line-1); transition: color 0.2s; }
+    #account-btn.off .dot { color: #8a6a6a; }
+    #lib-search {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-top: 14px;
+      height: 42px;
+      padding: 0 12px;
+      border: 1px solid var(--line-2);
+      background: var(--chip);
+      color: var(--ink-3);
+    }
+    #lib-search { transition: border-color 0.2s; }
+    #lib-search:focus-within { border-color: var(--line-1); }
+    #lib-search svg { flex: none; width: 15px; height: 15px; }
+    #lib-search input {
+      flex: 1;
+      min-width: 0;
+      background: transparent;
+      border: none;
+      outline: none;
+      color: var(--ink-1);
+      font-family: inherit;
+      font-size: 16px; /* under 16px, iOS zooms the page in on focus */
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+    #lib-search input::placeholder { color: var(--ink-3); opacity: 1; font-size: 12px; }
+    #lib-tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin-top: 10px; background: transparent; }
+    #lib-tabs .kind-btn { padding: 11px 0; }
+    #lib-list {
+      position: relative;
+      flex: 1;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      margin: 0 -20px;
+      padding: 0 20px 16px;
+    }
+    .lib-group { padding: 18px 0 4px; font-size: 11px; letter-spacing: 0.2em; color: var(--line-1); }
+    .lib-row { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line-3); }
+    .lib-play {
+      flex: none;
+      width: 44px;
+      height: 44px;
+      display: grid;
+      place-items: center;
+      background: var(--chip);
+      border: 1px solid var(--line-2);
+      color: var(--ink-2);
+      cursor: pointer;
+      transition: color 0.2s, background 0.2s, border-color 0.2s;
+      -webkit-tap-highlight-color: transparent;
+      touch-action: manipulation;
+    }
+    .lib-play svg { width: 14px; height: 14px; }
+    @media (hover: hover) { .lib-play:hover { border-color: var(--line-1); color: var(--ink-1); } }
+    .lib-row.current .lib-play { background: var(--sel); border-color: var(--line-sel); color: var(--ink-1); }
+    .lib-open {
+      flex: 1;
+      min-width: 0;
+      padding: 4px 0;
+      background: transparent;
+      border: none;
+      color: inherit;
+      font-family: inherit;
+      text-align: left;
+      cursor: pointer;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .lib-name, .lib-meta { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    /* A name is typed however; it's shown as everything else is, in capitals. */
+    .lib-name, #detail-title, #detail-name, #mini-title, #state-line .np-title, #song-menu-title { text-transform: uppercase; }
+    .lib-name { font-size: 12px; letter-spacing: 0.14em; color: var(--ink-2); transition: color 0.2s; }
+    .lib-row.named .lib-name, .lib-row.current .lib-name { color: var(--ink-1); }
+    .lib-meta { margin-top: 5px; font-size: 11px; letter-spacing: 0.04em; color: var(--ink-3); }
+    @media (hover: hover) { .lib-open:hover .lib-name { color: var(--ink-1); } }
+    .lib-len { flex: none; font-size: 11px; letter-spacing: 0.06em; color: var(--ink-3); transition: color 0.2s; }
+    .lib-row.current .lib-len { color: var(--line-1); }
+    .lib-note { padding: 16px 0 2px; font-size: 11px; letter-spacing: 0.12em; line-height: 1.6; color: var(--ink-1); }
+    .lib-none { padding: 40px 12px; text-align: center; font-size: 11px; letter-spacing: 0.12em; line-height: 1.7; color: var(--ink-3); }
+    .lib-foot { display: flex; justify-content: center; padding: 22px 0 6px; }
+    #mini-player {
+      flex: none;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      height: 64px;
+      margin: 0 -20px;
+      padding: 0 20px;
+      border-top: 1px solid var(--line-3);
+      overflow: hidden; /* while it opens and closes */
+    }
+    #mini-about { flex: 1; min-width: 0; }
+    #mini-title, #mini-where { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    #mini-title { font-size: 12px; letter-spacing: 0.14em; color: var(--ink-1); }
+    #mini-where { margin-top: 4px; font-size: 11px; letter-spacing: 0.06em; color: var(--ink-3); }
+    #lib-scrim { position: absolute; inset: 0; z-index: 1; background: rgba(0, 0, 0, 0.55); }
+    .lib-sheet {
+      position: absolute;
+      z-index: 2;
+      left: 0;
+      right: 0;
+      bottom: var(--dock-h);
+      max-width: 640px;
+      max-height: calc(100% - var(--dock-h) - 64px);
+      margin: 0 auto;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      box-sizing: border-box;
+      padding: 18px calc(20px + env(safe-area-inset-right, 0px)) 22px calc(20px + env(safe-area-inset-left, 0px));
+      background: #05070c;
+      border-top: 1px solid var(--line-2);
+    }
+    @media (min-width: 760px) {
+      .lib-sheet { bottom: calc(var(--dock-h) + 12px); border: 1px solid var(--line-2); }
+    }
+    .lib-sheet-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+    .lib-sheet-about { min-width: 0; }
+    #detail-title { font-size: 14px; letter-spacing: 0.14em; line-height: 1.4; color: var(--ink-1); overflow-wrap: anywhere; }
+    #detail-meta { margin-top: 6px; font-size: 11px; letter-spacing: 0.04em; line-height: 1.6; color: var(--ink-3); }
+    #account-heading { font-size: 12px; letter-spacing: 0.24em; color: var(--ink-1); padding-top: 8px; }
+    .lib-field { display: block; margin-top: 16px; font-size: 11px; letter-spacing: 0.16em; color: var(--ink-3); }
+    .lib-field input {
+      display: block;
+      box-sizing: border-box;
+      width: 100%;
+      height: 44px;
+      margin-top: 6px;
+      padding: 0 12px;
+      background: transparent;
+      border: 1px solid var(--line-2);
+      border-radius: 0;
+      color: var(--ink-1);
+      font-family: inherit;
+      font-size: 16px;
+      letter-spacing: 0.06em;
+    }
+    .lib-field input:focus { outline: none; border-color: var(--line-1); }
+    .lib-field input { transition: border-color 0.2s; }
+    .lib-field input::placeholder { color: var(--ink-3); opacity: 1; font-size: 12px; letter-spacing: 0.12em; }
+    .lib-field input.code { height: 52px; text-align: center; font-size: 24px; letter-spacing: 0.4em; }
+    #detail-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 16px; }
+    #detail-actions .kind-action, .lib-wide { padding: 13px 0; }
+    .lib-wide { display: block; width: 100%; margin-top: 12px; }
+    .lib-text { margin: 14px 0 0; font-size: 12px; line-height: 1.65; color: var(--ink-2); }
+    .lib-small { margin: 14px 0 0; font-size: 11px; line-height: 1.6; color: var(--ink-3); }
+    .lib-err { margin: 10px 0 0; font-size: 11px; letter-spacing: 0.08em; line-height: 1.5; color: #dcbcbc; }
+    .lib-links { display: flex; justify-content: space-between; margin-top: 10px; }
+    .lib-link {
+      padding: 8px 0;
+      background: transparent;
+      border: none;
+      color: var(--ink-3);
+      font-family: inherit;
+      font-size: 11px;
+      letter-spacing: 0.14em;
+      cursor: pointer;
+      transition: color 0.2s;
+    }
+    #account-body { position: relative; } /* a row going fades where it stood */
+    @media (hover: hover) { .lib-link:hover { color: var(--ink-1); } }
+    .account-status { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-top: 14px; font-size: 11px; letter-spacing: 0.1em; color: var(--ink-3); }
+    .account-status .dot { color: var(--line-1); }
+    .people-head { padding: 18px 0 4px; font-size: 11px; letter-spacing: 0.2em; color: var(--line-1); }
+    .person { padding: 12px 0; border-bottom: 1px solid var(--line-3); }
+    .person-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+    .person-name { font-size: 12px; letter-spacing: 0.12em; color: var(--ink-1); overflow-wrap: anywhere; }
+    .person-email { margin-top: 4px; font-size: 11px; color: var(--ink-3); overflow-wrap: anywhere; }
+    .person-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin-top: 10px; }
+    .person-actions .kind-action { padding: 11px 0; }
 
     /* ─── Touch screens: bigger targets ───────────────────────────────────────
        By the pointer, not the width: a phone held sideways or a tablet is as
@@ -1159,8 +1310,6 @@
       .feel-slider::-moz-range-thumb { width: 30px; height: 30px; }
       #manual-bpm-slider::-webkit-slider-thumb { width: 32px; height: 32px; margin-top: -14px; }
       #manual-bpm-slider::-moz-range-thumb { width: 32px; height: 32px; }
-
-      .library-meta { letter-spacing: 0.04em; }
     }
 
     /* ─── Short screens (phones held sideways) ─────────────────────────────── */
@@ -1171,7 +1320,7 @@
       #start-btn { font-size: 16px; padding: 10px 40px; }
       #next-btn, #prev-btn { font-size: 12px; }
       #state-line { line-height: 1.5; margin-bottom: 8px; }
-      #library, #genre-picker, #song-menu { --ui-bottom: calc(var(--dock-h) + 8px); --transport-h: calc(16px * 1.15 + 22px); margin-bottom: 8px; }
+      #genre-picker, #song-menu { --ui-bottom: calc(var(--dock-h) + 8px); --transport-h: calc(16px * 1.15 + 22px); margin-bottom: 8px; }
 
       /* The sheet's bars and buttons tighter, so the settings get the height. */
       #panel-hide-btn { padding: 8px 0; }
@@ -1182,9 +1331,11 @@
       #export-progress-wrap { margin: 5px 0 3px; }
     }
 
-    /* Reduced motion: the modes switch without the fade (the sheets check it in main.js). */
+    /* Reduced motion: the modes and the library switch without the fade (the
+       sheets and the library's lists check it in main.js). */
     @media (prefers-reduced-motion: reduce) {
-      #infinite-ui, #infinite-ui.away, #manual-ui, #manual-ui.active { transition: none; }
+      #infinite-ui, #infinite-ui.away, #manual-ui, #manual-ui.active,
+      #library-page, #library-page.shown, #lib-inner { transition: none; }
     }
   </style>
 </head>
@@ -1207,19 +1358,6 @@
 
     <!-- Infinite mode -->
     <div id="infinite-ui">
-      <div id="library" role="dialog" aria-label="Library" hidden>
-        <div id="library-head">
-          <div class="kind-toggle" role="group" aria-label="Which list">
-            <button class="kind-btn library-tab" data-tab="kept">KEPT</button>
-            <button class="kind-btn library-tab" data-tab="recent">HEARD</button>
-          </div>
-          <button id="library-close" class="kind-action">CLOSE</button>
-        </div>
-        <div id="library-list"></div>
-        <div id="library-foot" hidden>
-          <button id="library-copy" class="kind-action" title="Copy a link that brings all of these into another browser">COPY LIBRARY</button>
-        </div>
-      </div>
       <div id="genre-picker" role="dialog" aria-label="Genres LOOPS and SONGS play" hidden>
         <div id="genre-picker-head">
           <span class="group-label">GENRES</span>
@@ -1254,10 +1392,6 @@
         <button id="genres-btn" class="tool-btn" aria-expanded="false" aria-controls="genre-picker" title="Choose which genres the music comes from">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="4.6" y="4.6" width="6.3" height="6.3" rx="1"/><rect x="13.1" y="4.6" width="6.3" height="6.3" rx="1"/><rect x="4.6" y="13.1" width="6.3" height="6.3" rx="1"/><rect x="13.1" y="13.1" width="6.3" height="6.3" rx="1"/></svg>
           <span class="lbl">GENRES</span>
-        </button>
-        <button id="library-btn" class="tool-btn" aria-expanded="false" aria-controls="library" title="What you've kept, and what you've heard lately">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4.75" y="10" width="14.5" height="9.75" rx="1.25"/><path d="M6.75 7h10.5M8.75 4h6.5"/></svg>
-          <span class="lbl">LIBRARY</span>
         </button>
         <button id="keep-btn" class="tool-btn" aria-pressed="false">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M12 19.4s-7.75-4.7-7.75-10.4A4.4 4.4 0 0 1 12 6.3a4.4 4.4 0 0 1 7.75 2.7c0 5.7-7.75 10.4-7.75 10.4Z"/></svg>
@@ -1392,7 +1526,7 @@
         <div class="section-header">
           <button class="section-toggle" aria-expanded="false" aria-controls="song-body"><span class="section-label">SONG</span></button>
           <div class="section-header-right">
-            <button class="header-btn" id="new-song-btn" hidden title="Compose a different song from the same settings">NEW SONG</button>
+            <button class="header-btn" id="new-song-btn" title="Compose a different song from the same settings">NEW SONG</button>
             <span class="section-chevron" aria-hidden="true"></span>
           </div>
           <span class="section-summary" id="song-summary"></span>
@@ -1462,11 +1596,60 @@
       </div>
     </div>
 
+    <!-- The library: a page of its own over the scene, whatever plays going on under it -->
+    <section id="library-page" aria-label="Library">
+      <div id="lib-inner">
+        <div id="lib-head">
+          <h2 id="lib-title">LIBRARY</h2>
+          <button id="account-btn" class="kind-action" hidden></button>
+        </div>
+        <label id="lib-search">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>
+          <input id="lib-search-input" type="search" placeholder="SEARCH NAME, GENRE, KEY, BPM" aria-label="Search the library" autocomplete="off" spellcheck="false">
+        </label>
+        <div class="kind-toggle" id="lib-tabs" role="group" aria-label="Show">
+          <button class="kind-btn" data-tab="songs">SONGS</button>
+          <button class="kind-btn" data-tab="loops">LOOPS</button>
+          <button class="kind-btn" data-tab="heard">HEARD</button>
+        </div>
+        <div id="lib-list"></div>
+        <div id="mini-player" hidden>
+          <div id="mini-about"><div id="mini-title"></div><div id="mini-where"></div></div>
+          <button id="mini-play" class="kind-action">PAUSE</button>
+          <button id="mini-next" class="kind-action">NEXT</button>
+        </div>
+      </div>
+      <div id="lib-scrim" hidden></div>
+      <div id="lib-detail" class="lib-sheet" role="dialog" aria-labelledby="detail-title" hidden>
+        <div class="lib-sheet-head">
+          <div class="lib-sheet-about"><div id="detail-title"></div><div id="detail-meta"></div></div>
+          <button id="detail-close" class="kind-action">CLOSE</button>
+        </div>
+        <label class="lib-field" id="detail-name-row">NAME
+          <input id="detail-name" maxlength="120" placeholder="GIVE IT A NAME" autocomplete="off" spellcheck="false" enterkeyhint="done">
+        </label>
+        <div id="detail-actions">
+          <button id="detail-play" class="kind-action on">PLAY</button>
+          <button id="detail-edit" class="kind-action" title="Open it in EDIT, to change it, export it or share it">OPEN IN EDIT</button>
+          <button id="detail-link" class="kind-action">COPY LINK</button>
+          <button id="detail-keep" class="kind-action">REMOVE</button>
+        </div>
+      </div>
+      <div id="account" class="lib-sheet" role="dialog" aria-labelledby="account-heading" hidden>
+        <div class="lib-sheet-head">
+          <span id="account-heading"></span>
+          <button id="account-close" class="kind-action">CLOSE</button>
+        </div>
+        <div id="account-body"></div>
+      </div>
+    </section>
+
     <!-- The dock: what plays, and how it's seen -->
     <nav id="dock" aria-label="Modes">
       <button class="dock-btn" data-go="loops" title="One loop after another, each going round seamlessly for half a minute or so">LOOPS</button>
       <button class="dock-btn" data-go="songs" title="One song after another: intro, verses and choruses or builds and drops, outro">SONGS</button>
       <button class="dock-btn" data-go="edit" title="Make your own: genre, feel, instruments, song">EDIT</button>
+      <button class="dock-btn" data-go="library" title="The songs and loops you've kept, and what you've heard lately">LIBRARY</button>
       <button class="dock-btn" id="kaleido-btn" aria-pressed="false" aria-label="Kaleidoscope" title="Kaleidoscope (K)">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true">
           <path d="M12 2 20.66 7v10L12 22l-8.66-5V7ZM12 2v20M20.66 7 3.34 17M20.66 17 3.34 7"/>
