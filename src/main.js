@@ -30,6 +30,7 @@ import { newSeed } from './random.js';
 import { showPending, clearPending } from './pending.js';
 import { encodeConfig, decodeConfig, planFromConfig, linkForPlan, ALL_INST_KEYS } from './share.js';
 import { startAnimation } from './visuals/animate.js';
+import { seePlan } from './visuals/stars.js';
 import { post } from './visuals/post.js';
 import { mirrors, useSymmetry } from './visuals/mirrors.js';
 
@@ -1511,6 +1512,7 @@ const planBefore = () => {
 
 // What's heard is what KEEP, SHARE, EXPORT and the lines over the transport are about.
 function hear(plan) {
+  seePlan(plan); // its telescope
   streamPlan = plan;
   streamEntry = entryFor(plan);
   if (view === 'edit' && currentMode === 'infinite') showStreamInEdit();
@@ -2662,6 +2664,7 @@ async function manualInit() {
   if (!await startAudio()) return false;
   const plan = manualPlan();
   applyPlan(plan);
+  seePlan(plan);
   startSession(audio.ctx.currentTime + START_DELAY);
   measureLive(plan);
   return true;

@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { scene, renderer } from './scene.js';
 import { music, pcAngle, pcHue } from './music.js';
 import { beat } from '../state.js';
+import { hashSeed } from '../random.js';
+import { TELESCOPES, STAGES, V0, V1, starAtlas, telescopeFor } from './telescopes.js';
 
 // ─── Starfield ────────────────────────────────────────────────────────────────
 // 7500 small stars and 80 large ones, drifting in a slow flow field. The drift,
@@ -20,11 +22,11 @@ import { beat } from '../state.js';
 // - Hats. Each hi-hat, shaker or ride hit makes a random few of the small stars
 //   flicker, the way stars scintillate.
 // Loudness, from the spectrum, still swells the drift and the star sizes.
-
-// ─── Sprite textures ──────────────────────────────────────────────────────────
-const texLoader = new THREE.TextureLoader();
-const smallTex  = texLoader.load('images/star-sprite-small.png');
-const largeTex  = texLoader.load('images/star-sprite-large.png');
+//
+// Every star is drawn as the song's telescope would see it (telescopes.js): far
+// off, a small solid star with the telescope's number of points; nearer, its
+// diffraction spikes, halo and rings. A star's look follows how big it is on
+// screen at rest; the music swells it without changing what it shows.
 
 // ─── Star cluster config ──────────────────────────────────────────────────────
 const CLUSTER = {
@@ -243,113 +245,232 @@ const STAR_GLSL = /* glsl */`
   }
 `;
 
+// ─── The telescope ────────────────────────────────────────────────────────────
+// Its stages (telescopes.js), and, while the telescope changes, the next one's,
+// faded across in uSwap.
+const scope = {
+  uAtlas:  { value: null },
+  uReach:  { value: new Float32Array(STAGES).fill(1) },
+  uAtlas2: { value: null },
+  uReach2: { value: new Float32Array(STAGES).fill(1) },
+  uSwap:   { value: 0 },
+};
+
+// A star is a quad round its centre, as big as the stages either side of its
+// size reach. Its stage follows its size at rest (aSize): the music's swelling
+// (uScale and grow) only scales it.
+const QUAD_GLSL = /* glsl */`
+  #define STAGES ${STAGES}
+  uniform float uReach[STAGES], uReach2[STAGES];
+  uniform float uSwap, uScale;
+  attribute float aSize;
+  varying vec2 vP;
+  varying vec2 vStage;  // stage, blend to the next
+  varying vec4 vK;      // 1 / reach of the stage and the next, this telescope and the next
+  // Places the quad's corner for a star at mv (view space). False if it's behind the camera.
+  bool place(inout vec4 mv, float grow) {
+    float d = -mv.z;
+    if (d < 0.05) return false;
+    float v = aSize * projectionMatrix[1][1] / (2.0 * d);
+    float f = clamp(log2(v / ${V0.toFixed(5)}) / ${Math.log2(V1 / V0).toFixed(5)}, 0.0, 1.0) * ${(STAGES - 1).toFixed(1)};
+    int i = int(min(floor(f), ${(STAGES - 2).toFixed(1)}));
+    vec4 r = vec4(uReach[i], uReach[i + 1], uReach2[i], uReach2[i + 1]);
+    float reach = max(r.x, r.y);
+    if (uSwap > 0.0) reach = max(reach, max(r.z, r.w));
+    vP = position.xy * reach;
+    vStage = vec2(float(i), f - float(i));
+    vK = 1.0 / r;
+    mv.xy += vP * aSize * uScale * grow * 0.5;
+    return true;
+  }
+`;
+const STAGE_FRAG = /* glsl */`
+  precision highp sampler2DArray;
+  uniform sampler2DArray uAtlas, uAtlas2;
+  uniform float uSwap, uWhite, uOpacity;
+  varying vec3 vColor;
+  varying vec2 vP;
+  varying vec2 vStage;
+  varying vec4 vK;
+  float stage(sampler2DArray atlas, float i, float k) {
+    vec2 q = vP * k;
+    return texture(atlas, vec3(vec2(q.x, -q.y) * 0.5 + 0.5, i)).r * step(max(abs(q.x), abs(q.y)), 1.0);
+  }
+  void main() {
+    float i = floor(vStage.x + 0.5);
+    float a = mix(stage(uAtlas, i, vK.x), stage(uAtlas, i + 1.0, vK.y), vStage.y);
+    if (uSwap > 0.0) a = mix(a, mix(stage(uAtlas2, i, vK.z), stage(uAtlas2, i + 1.0, vK.w), vStage.y), uSwap);
+    a *= uOpacity;
+    if (a < 0.003) discard;
+    gl_FragColor = vec4(vColor * uWhite, a);
+    #include <colorspace_fragment>
+  }
+`;
+
 const layerUniforms = (gain, grow, hatShare) => ({
   ...shared,
+  ...scope,
   uGain:     { value: new THREE.Vector3(...gain) },
   uGrow:     { value: new THREE.Vector3(...grow) },
   uHatShare: { value: hatShare },
 });
 
-// ─── Small star layer (points) ────────────────────────────────────────────────
-// Drawn as THREE.PointsMaterial draws them (size attenuation, sprite, alpha
-// test, output colour space), so the sky looks as it always has at rest.
+// One instanced quad per star.
+const quad = new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0]), 3);
+function starQuads(layer, sizes) {
+  const geo = new THREE.InstancedBufferGeometry();
+  geo.setAttribute('position', quad);
+  geo.setIndex([0, 1, 2, 0, 2, 3]);
+  setStarAttributes(geo, layer, THREE.InstancedBufferAttribute);
+  geo.setAttribute('aSize', new THREE.InstancedBufferAttribute(sizes, 1));
+  geo.instanceCount = sizes.length;
+  return geo;
+}
+
+function starMaterial(uniforms) {
+  return new THREE.ShaderMaterial({
+    uniforms,
+    vertexShader: /* glsl */`
+      ${STAR_GLSL}
+      ${QUAD_GLSL}
+      void main() {
+        vec3 p = drift();
+        vColor = starColor();
+        float grow = listen(p);
+        vec4 mv = modelViewMatrix * vec4(p, 1.0);
+        if (!place(mv, grow)) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
+        gl_Position = projectionMatrix * mv;
+      }
+    `,
+    fragmentShader: STAGE_FRAG,
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+  });
+}
+
+function starMesh(geo, mat) {
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.frustumCulled = false; // positions come from the shader
+  mesh.userData.sky = true;   // behind everything: a video's lens bends it (video/fx.js)
+  mesh.visible = false;       // until its telescope's stages are drawn
+  scene.add(mesh);
+  return mesh;
+}
+
+// ─── Small star layer ─────────────────────────────────────────────────────────
+// As big at rest as the point sprites they replace: the old sprite's star was
+// 0.58 of a point 0.6 × half the frame's height / distance across, 0.174 of the
+// frame's height at distance 1, which is a quad 0.2 across at this field of view.
 export const SMALL_COUNT = 7500;
+const SMALL_SIZE = 0.2009;
 const smallLayer = makeStarLayer(SMALL_COUNT, 10, 45, 0.4, 1.4);
-
-const smallGeo = new THREE.BufferGeometry();
-smallGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(SMALL_COUNT * 3), 3)); // unused; sets the count
-setStarAttributes(smallGeo, smallLayer, THREE.BufferAttribute);
-
-const smallMat = new THREE.ShaderMaterial({
-  uniforms: {
-    ...layerUniforms([1.0, 2.5, 3.0], [0.4, 0.6, 0.8], 0.03),
-    uMap:     { value: smallTex },
-    uSize:    { value: 0.6 },
-    uPx:      { value: 1 },   // drawing-buffer pixels per unit of size at distance 1, over 2
-    uOpacity: { value: 0.9 },
-  },
-  vertexShader: /* glsl */`
-    ${STAR_GLSL}
-    uniform float uSize, uPx;
-    void main() {
-      vec3 p = drift();
-      vColor = starColor();
-      float grow = listen(p);
-      vec4 mv = modelViewMatrix * vec4(p, 1.0);
-      gl_Position = projectionMatrix * mv;
-      gl_PointSize = uSize * grow * uPx / -mv.z;
-    }
-  `,
-  fragmentShader: /* glsl */`
-    uniform sampler2D uMap;
-    uniform float uOpacity;
-    varying vec3 vColor;
-    void main() {
-      vec4 c = vec4(vColor, uOpacity) * texture2D(uMap, vec2(gl_PointCoord.x, 1.0 - gl_PointCoord.y));
-      if (c.a < 0.01) discard;
-      gl_FragColor = c;
-      #include <colorspace_fragment>
-    }
-  `,
-  transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+const smallMat = starMaterial({
+  ...layerUniforms([1.0, 2.5, 3.0], [0.4, 0.6, 0.8], 0.03),
+  uScale:   { value: 1 },
+  uWhite:   { value: 0.863 }, // the old sprite's grey
+  uOpacity: { value: 0.9 },
 });
-const smallStars = new THREE.Points(smallGeo, smallMat);
-smallStars.frustumCulled = false; // positions come from the shader
-smallStars.userData.sky = true;   // behind everything: a video's lens bends it (video/fx.js)
-scene.add(smallStars);
+const smallStars = starMesh(starQuads(smallLayer, new Float32Array(SMALL_COUNT).fill(SMALL_SIZE)), smallMat);
 
-// ─── Large star layer (camera-facing quads) ───────────────────────────────────
-// One instanced mesh, drawn as THREE.SpriteMaterial would draw each star.
+// ─── Large star layer ─────────────────────────────────────────────────────────
 export const LARGE_COUNT = 80;
+const LARGE_SIZE = 0.6; // of the old sprite's quad: the photo star's glow fills about that
 const largeLayer = makeStarLayer(LARGE_COUNT, 8, 35, 0.2, 0.7);
-const largeScale = Float32Array.from({ length: LARGE_COUNT }, () => 1.5 + Math.random() * 5.5);
-
-const quad = new THREE.PlaneGeometry(1, 1);
-const largeGeo = new THREE.InstancedBufferGeometry();
-largeGeo.index = quad.index;
-largeGeo.setAttribute('position', quad.attributes.position);
-largeGeo.setAttribute('uv', quad.attributes.uv);
-setStarAttributes(largeGeo, largeLayer, THREE.InstancedBufferAttribute);
-largeGeo.setAttribute('aScale', new THREE.InstancedBufferAttribute(largeScale, 1));
-largeGeo.instanceCount = LARGE_COUNT;
-
-const largeMat = new THREE.ShaderMaterial({
-  uniforms: {
-    // Already large and swelling with loudness: notes only colour them.
-    ...layerUniforms([0, 0.4, 0], [0, 0.15, 0], 0),
-    uMap:   { value: largeTex },
-    uPulse: { value: 1 },
-  },
-  vertexShader: /* glsl */`
-    ${STAR_GLSL}
-    attribute float aScale;
-    uniform float uPulse;
-    varying vec2 vUv;
-    void main() {
-      vec3 p = drift();
-      vColor = starColor();
-      float grow = listen(p);
-      vec4 mv = modelViewMatrix * vec4(p, 1.0);
-      mv.xy += position.xy * aScale * uPulse * grow;
-      gl_Position = projectionMatrix * mv;
-      vUv = uv;
-    }
-  `,
-  fragmentShader: /* glsl */`
-    uniform sampler2D uMap;
-    varying vec3 vColor;
-    varying vec2 vUv;
-    void main() {
-      gl_FragColor = vec4(vColor, 1.0) * texture2D(uMap, vUv);
-      #include <colorspace_fragment>
-    }
-  `,
-  transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+const largeScale = Float32Array.from({ length: LARGE_COUNT }, () => (1.5 + Math.random() * 5.5) * LARGE_SIZE);
+const largeMat = starMaterial({
+  // Already large and swelling with loudness: notes only colour them.
+  ...layerUniforms([0, 0.4, 0], [0, 0.15, 0], 0),
+  uScale:   { value: 1 },
+  uWhite:   { value: 1 },
+  uOpacity: { value: 1 },
 });
-const largeStars = new THREE.Mesh(largeGeo, largeMat);
-largeStars.frustumCulled = false;
-largeStars.userData.sky = true;
-scene.add(largeStars);
+const largeStars = starMesh(starQuads(largeLayer, largeScale), largeMat);
+
+// ─── Which telescope ──────────────────────────────────────────────────────────
+// Each song or loop picks one (telescopeFor in telescopes.js); a change fades
+// across in SWAP_SECONDS. The stages are drawn once per telescope and size, a
+// stage at a time, and after the first the others are drawn behind it, so a
+// change finds them ready.
+const SWAP_SECONDS = 1.5;
+let wanted = null;    // the telescope asked for last
+let shown = null;     // the stages in uAtlas
+let swapping = null;  // the stages fading in, in uAtlas2
+let swapFrom = -1;    // when that fade began (-1: at the next frame)
+let prefetched = false;
+
+// The stages' size: enough for the nearest stars at the frame's size.
+function pxFor() {
+  const { width, height } = renderer.domElement;
+  const long = Math.max(width, height);
+  return long > 2600 ? 1024 : long > 1300 ? 768 : 512;
+}
+
+// `now`: straight there, no fade, and no others drawn behind it (a video's
+// stage, which sees one song). `px`: the stages' size, if not the frame's.
+// Resolves once the telescope is showing or fading in.
+export function setTelescope(name, { now = false, px = pxFor() } = {}) {
+  if (!TELESCOPES.includes(name)) return Promise.resolve();
+  wanted = name;
+  return starAtlas(name, px).then(atlas => {
+    if (wanted !== name) return;
+    if (!shown || now) show(atlas);
+    else fadeTo(atlas);
+    smallStars.visible = largeStars.visible = true;
+    if (!prefetched && !now) {
+      prefetched = true;
+      // On the GPU too, so the change doesn't stall on the upload.
+      TELESCOPES.reduce((p, t) => p.then(() => starAtlas(t, px)).then(a => renderer.initTexture(a.tex)), Promise.resolve())
+        .catch(() => {});
+    }
+  });
+}
+
+function show(atlas) {
+  shown = atlas;
+  swapping = null;
+  scope.uAtlas.value = scope.uAtlas2.value = atlas.tex;
+  scope.uReach.value = scope.uReach2.value = atlas.reach;
+  scope.uSwap.value = 0;
+}
+
+function fadeTo(atlas) {
+  if (atlas === swapping) return;
+  // Changed again mid-fade: from whichever shows most.
+  if (swapping) show(scope.uSwap.value > 0.5 ? swapping : shown);
+  if (atlas === shown) return;
+  swapping = atlas;
+  scope.uAtlas2.value = atlas.tex;
+  scope.uReach2.value = atlas.reach;
+  swapFrom = -1;
+}
+
+function fadeTelescope(t) {
+  if (!swapping) return;
+  if (swapFrom < 0) swapFrom = t;
+  const x = Math.min(1, (t - swapFrom) / SWAP_SECONDS);
+  scope.uSwap.value = x * x * (3 - 2 * x);
+  if (x >= 1) show(swapping);
+}
+
+// The telescope a plan's song or loop is seen through, from its seed (a loop
+// from before loops had one: from its settings). A dev switch,
+// ?telescope=hubble|webb|roman, sees everything through one.
+const forced = TELESCOPES.find(t => t === new URLSearchParams(location.search).get('telescope'));
+export function telescopeOf(plan) {
+  if (!plan) return null;
+  return forced ?? telescopeFor(plan.song?.seed ?? plan.loop?.seed ?? hashSeed(JSON.stringify(plan)));
+}
+
+// The sky for what's heard: its telescope, if it has one.
+export function seePlan(plan, opts) {
+  const t = telescopeOf(plan);
+  return t ? setTelescope(t, opts) : Promise.resolve();
+}
+
+// Until a song picks one, the sky's is any of them (asked at the first frame, so
+// a video's stage, which picks its song's before drawing, never draws it).
+function idleTelescope() {
+  if (!wanted) setTelescope(forced ?? TELESCOPES[Math.floor(Math.random() * TELESCOPES.length)]);
+}
 
 // ─── What the stars hear ──────────────────────────────────────────────────────
 const strength = new Float32Array(128);
@@ -399,9 +520,10 @@ export function updateStars(energy, bass, hue, t) {
   shared.uFt.value    = t * 0.06;
   shared.uFlow.value  = 1.0 + energy * 0.35 + bass * 0.25;
   shared.uBaseH.value = ((hue + 30) % 360) / 360;
-  smallMat.uniforms.uSize.value = 0.6 + energy * 0.15 + bass * 0.10;
-  smallMat.uniforms.uPx.value   = renderer.domElement.height * 0.5;
-  largeMat.uniforms.uPulse.value = 1.0 + energy * 0.6 + bass * 0.5;
+  smallMat.uniforms.uScale.value = 1.0 + (energy * 0.15 + bass * 0.10) / 0.6;
+  largeMat.uniforms.uScale.value = 1.0 + energy * 0.6 + bass * 0.5;
+  idleTelescope();
+  fadeTelescope(t);
   listenNotes(hue);
   listenDrums();
 }

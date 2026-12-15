@@ -32,6 +32,7 @@ import { mirrors, updateMirrors } from '../visuals/mirrors.js';
 import { updateFrame } from '../visuals/animate.js';
 import { render, post } from '../visuals/post.js';
 import { resetMusic } from '../visuals/music.js';
+import { seePlan } from '../visuals/stars.js';
 import { standInAnalyser } from './analyser.js';
 import { chain, fx } from './fx.js';
 import { EVENTS } from './catalog.js';
@@ -97,6 +98,8 @@ async function load(songPlan, loopSeconds, onProgress) {
   };
   plan = null; // planned from this take by the next configure, whatever settings came before it
   clock = -1;
+  // The song's telescope, from the first frame, drawn large enough for 4K.
+  await seePlan(songPlan, { now: true, px: 1024 });
   warmUp();
   return {
     duration,
