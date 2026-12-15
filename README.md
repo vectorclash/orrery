@@ -480,7 +480,9 @@ Export path (EXPORT in MORE, for whatever plays)
 
 ## Music video studio (`video.html`, `src/video/`)
 
-A local tool, not part of the site: `npm run video` serves the repo and opens `video.html`, and the build ships `index.html` alone, so it is never deployed. Paste a SHARE link (Edit mode's, or a song's from the library), watch the preview with the song playing, choose the look, style and effects, and MAKE VIDEO saves an MP4 (H.264 and 320 kbps AAC). It needs WebCodecs and an `OfflineAudioContext` that can suspend: Chrome or Safari on a desktop.
+A local tool, not part of the site: `npm run video` serves the repo and opens `video.html`, and the build ships `index.html` alone, so it is never deployed. Pick a song from your library or paste a SHARE link, watch the preview with the song playing, choose the look, style and effects, and MAKE VIDEO saves an MP4 (H.264 and 320 kbps AAC). It needs WebCodecs and an `OfflineAudioContext` that can suspend: Chrome or Safari on a desktop.
+
+**LIBRARY** (`src/video/library.js`), beside LOAD, lists the songs and loops you've kept, with a search; a row loads it, and the name it has there goes in the YouTube title until you type another. It signs in with an emailed code, as the site does, and is read-only: it never writes to the database. It has a client and a sign-in of its own rather than the site's `sync.js`, which would send whatever was kept while testing on localhost to the real library. The last list fetched is kept in the browser, for offline. HEARD isn't there, as it doesn't sync.
 
 **Rendered, not recorded.** A video is drawn frame by frame from the song, in two passes, each in an iframe of its own (a *stage*, `stage.js`) with its own copy of every module:
 

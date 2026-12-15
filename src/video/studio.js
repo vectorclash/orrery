@@ -1,8 +1,8 @@
 // ─── The music video studio ───────────────────────────────────────────────────
 // A local page (video.html, `npm run video`) for making a music video of an
-// Orrery song: paste its share link, watch the preview with the song playing,
-// choose the look, style and effects, and make the MP4. Never deployed: the
-// site's build ships index.html alone.
+// Orrery song: pick it from your library or paste its share link, watch the
+// preview with the song playing, choose the look, style and effects, and make
+// the MP4. Never deployed: the site's build ships index.html alone.
 //
 // The preview is a stage (stage.js) in an iframe: the song's audio rendered
 // as EXPORT renders it, played here, and the stage drawing the frame for the
@@ -15,6 +15,7 @@ import { SCALE_NAMES } from '../state.js';
 import { openStage, videoSeed, videoSupported } from './frame.js';
 import { EFFECTS, EFFECT_GROUPS, STRENGTHS, nearestStrength, EVENTS, STYLE_ABOUT, STYLE_FX, LOOK_NAMES, GRADE_NAMES, styleUses } from './catalog.js';
 import { videoBitrate } from './encoding.js';
+import { songLibrary } from './library.js';
 import { youtubeText, thumbnail, avatar, banner, THUMB, AVATAR, BANNER, LIMITS } from './youtube.js';
 
 const SAMPLE_RATE = 48000;
@@ -22,6 +23,7 @@ const ROOTS = ['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'A�
 const SCALES = { aeolian: 'MINOR', dorian: 'DORIAN', phrygian: 'PHRYGIAN', minor_pent: 'MINOR PENTATONIC', major_pent: 'MAJOR PENTATONIC', lydian: 'LYDIAN', mixolydian: 'MIXOLYDIAN', major: 'MAJOR' };
 const PREVIEW_MAX_HEIGHT = 1080; // device pixels: the preview's drawing size, at most
 const STORE = 'orrery.video';
+const SITE = 'https://orrery.vectorclash.com/';
 
 const $ = id => document.getElementById(id);
 const screen = $('screen'), stageBox = $('stage');
@@ -31,7 +33,7 @@ const defaults = {
   look: 'song', stars: 'auto', style: 'AUTO', camera: 'directed', variant: 0, intensity: null, grade: 'auto',
   allow: {}, strength: {}, solo: [],
   titles: { on: false, opening: { title: 'Orrery', about: '' }, closing: { title: 'Orrery', about: 'orrery.vectorclash.com' } },
-  size: '1920x1080', fps: 30, motionBlur: 0, link: '', loopSeconds: 60,
+  size: '1920x1080', fps: 30, motionBlur: 0, link: '', loopSeconds: 60, libraryOpen: false,
   youtube: { names: {}, given: {}, thumbName: true, thumbLogo: true, bannerLine: 'Generative music & visuals · orrery.vectorclash.com' },
 };
 // `v`: the settings' version. Before 2, titles were on by default and saved
@@ -144,6 +146,8 @@ async function load() {
   if (!p) return endJob('That isn\'t an Orrery share link.', true);
   stop();
   settings.link = link; save();
+  songs.show(songKey());
+  songs.lock(true);
   $('loop-row').hidden = !!p.song;
   $('load').disabled = $('make').disabled = $('play').disabled = true;
   setPictures(false);
@@ -179,11 +183,14 @@ async function load() {
     await apply();
     endJob();
     $('load').disabled = $('make').disabled = $('play').disabled = false;
+    songs.lock(false);
     setPictures(true);
   } catch (err) {
     console.error(err);
     endJob(`Couldn't load it: ${err.message}`, true);
     $('load').disabled = false;
+    songs.show(null);
+    songs.lock(false);
   }
 }
 
@@ -317,6 +324,7 @@ async function make() {
   making = frame;
   $('make').textContent = 'CANCEL';
   $('load').disabled = $('play').disabled = true;
+  songs.lock(true);
   setPictures(false);
   const began = performance.now();
   job('MAKING THE VIDEO · RENDERING THE AUDIO', 0, true);
@@ -352,6 +360,7 @@ function finishMaking(text, error = false) {
   previewFrame.style.visibility = '';
   $('make').textContent = 'MAKE VIDEO';
   $('load').disabled = $('play').disabled = false;
+  songs.lock(false);
   setPictures(true);
   endJob(text, error);
   redraw();
@@ -359,14 +368,20 @@ function finishMaking(text, error = false) {
 
 // ─── For YouTube ──────────────────────────────────────────────────────────────
 // The upload's text, made again whenever the song, its sections or the style
-// change; the song's name kept for each song (by its link). The pictures are
-// stills of the playhead's moment from the preview's stage, saved as files.
-const songName = () => (settings.link && settings.youtube.names[settings.link]) || '';
+// change; the song's name kept for each song (by its link), and until one's
+// typed, the one it has in your library. The pictures are stills of the
+// playhead's moment from the preview's stage, saved as files.
+const codeOf = link => /(?:^|[#&])c=([A-Za-z0-9_-]+)/.exec(link)?.[1] ?? link;
+const songKey = () => codeOf(settings.link); // the song's code: the same whichever address its link has
+function songName() {
+  if (!settings.link) return '';
+  const names = settings.youtube.names, key = songKey();
+  return names[settings.link] ?? Object.entries(names).find(([link]) => codeOf(link) === key)?.[1] ?? songs.nameOf(key);
+}
 
 // The titles given out: { [the song's code]: title }, kept when a song's text
 // is copied (so taken to YouTube), so another song described the same in every
 // word gets a numeral (youtube.js).
-const songKey = () => /(?:^|[#&])c=([A-Za-z0-9_-]+)/.exec(settings.link)?.[1] ?? settings.link;
 let lastText = null;
 
 function showYoutube() {
@@ -486,6 +501,13 @@ $('link').addEventListener('mouseup', e => { if (selectOnUp) { e.preventDefault(
 $('link').addEventListener('paste', () => setTimeout(() => {
   if (!$('load').disabled && planFromShare($('link').value.trim())) load();
 }));
+// Your library: a row fills in its link and loads it (library.js).
+const songs = songLibrary({
+  open: settings.libraryOpen,
+  onOpen: open => { settings.libraryOpen = open; save(); },
+  onPick: entry => { $('link').value = `${SITE}#c=${entry.link}`; load(); },
+  onNames: () => { if (loaded) { $('yt-name').value = songName(); showYoutube(); } },
+});
 $('play').addEventListener('click', () => (playing ? stop() : play()));
 $('make').addEventListener('click', make);
 $('job-cancel').addEventListener('click', () => { if (making) make(); });
@@ -695,4 +717,5 @@ fitScreen();
 if (!videoSupported()) {
   endJob('This browser can\'t make videos: it needs WebCodecs and OfflineAudioContext.suspend (Chrome or Safari).', true);
   $('load').disabled = true;
+  songs.lock(true);
 }

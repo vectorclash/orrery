@@ -12,7 +12,8 @@
       "three": "https://cdn.jsdelivr.net/npm/three@0.183.2/build/three.module.js",
       "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.183.2/examples/jsm/",
       "mediabunny": "https://cdn.jsdelivr.net/npm/mediabunny@1.65.2/dist/bundles/mediabunny.min.mjs",
-      "@mediabunny/aac-encoder": "https://cdn.jsdelivr.net/npm/@mediabunny/aac-encoder@1.65.2/dist/bundles/mediabunny-aac-encoder.min.mjs"
+      "@mediabunny/aac-encoder": "https://cdn.jsdelivr.net/npm/@mediabunny/aac-encoder@1.65.2/dist/bundles/mediabunny-aac-encoder.min.mjs",
+      "@supabase/supabase-js": "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/+esm"
     }
   }
   </script>
@@ -86,7 +87,7 @@
     .label { color: var(--ink-3); letter-spacing: 0.14em; font-size: 11px; }
     .about { color: var(--ink-3); font-size: 11px; line-height: 1.5; letter-spacing: 0.04em; min-height: 1.5em; }
     .row { display: flex; gap: 8px; align-items: center; }
-    input[type="text"], input[type="number"] {
+    input[type="text"], input[type="number"], input[type="email"], input[type="search"] {
       background: var(--chip); border: 1px solid var(--line-2); padding: 7px 9px; min-width: 0; flex: 1; color: var(--ink-1);
     }
     input[type="number"] { flex: 0 0 80px; }
@@ -138,6 +139,38 @@
     .fx-row.on .levels button.chosen { color: var(--ink-1); background: var(--sel); border-color: var(--line-sel); }
     .fx-row .alone.chosen { color: #f0d9a0; border-color: #a08a5a; background: rgba(160, 138, 90, 0.18); }
 
+    /* Your library, folded under the song's link (library.js). */
+    #lib-open.on { color: var(--ink-1); background: var(--sel); border-color: var(--line-sel); }
+    #lib { overflow: hidden; flex: none; display: flex; flex-direction: column; gap: 8px; }
+    #lib > form, #lib-in { display: flex; flex-direction: column; gap: 8px; }
+    #lib-search { width: 100%; }
+    #lib-search::placeholder { color: var(--ink-3); opacity: 1; }
+    #lib-list { max-height: 296px; overflow-y: auto; border: 1px solid var(--line-3); }
+    #lib-rows { border: none; min-width: 0; transition: opacity 0.2s; }
+    #lib-rows:disabled { opacity: 0.45; }
+    .lib-row {
+      display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 3px 10px; width: 100%; padding: 8px 10px; text-align: left;
+      background: transparent; border: none; border-bottom: 1px solid var(--line-3); color: var(--ink-3); cursor: pointer;
+      transition: background 0.12s;
+    }
+    .lib-row:last-child { border-bottom: none; }
+    .lib-row:disabled { cursor: not-allowed; }
+    .lib-row:hover:enabled { background: rgba(110, 150, 210, 0.08); }
+    .lib-row:focus-visible { outline: 1px solid var(--line-sel); outline-offset: -1px; }
+    .lib-row.on { background: var(--sel); }
+    .lib-name, .lib-meta { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-transform: uppercase; }
+    .lib-name { color: var(--ink-2); letter-spacing: 0.12em; font-size: 11px; }
+    .lib-row:hover:enabled .lib-name, .lib-row.on .lib-name { color: var(--ink-1); }
+    .lib-meta { grid-column: 1 / -1; font-size: 10px; letter-spacing: 0.04em; }
+    .lib-len { font-size: 11px; font-variant-numeric: tabular-nums; }
+    #lib-none { padding: 10px; }
+    #lib-none:empty { display: none; }
+    #lib-foot { display: flex; align-items: baseline; gap: 14px; }
+    #lib-state { margin-right: auto; text-transform: uppercase; }
+    .lib-link { background: none; border: none; color: var(--ink-3); font-size: 10px; letter-spacing: 0.12em; cursor: pointer; padding: 2px 0; }
+    .lib-link:hover:enabled { color: var(--ink-1); }
+    #lib-error { color: #dcbcbc; }
+
     /* What's happening -- loading a song, making a video -- in the transport's
        place under the screen, where it's seen. */
     #job { display: flex; align-items: center; gap: 14px; min-height: 36px; }
@@ -150,7 +183,7 @@
 </head>
 <body>
   <div id="stage-col">
-    <div id="stage"><div id="screen"><div class="empty" id="empty">PASTE A SHARE LINK FROM ORRERY<br>(EDIT MODE'S SHARE, OR A SONG IN THE LIBRARY)</div></div></div>
+    <div id="stage"><div id="screen"><div class="empty" id="empty">PICK A SONG FROM YOUR LIBRARY<br>OR PASTE A SHARE LINK FROM ORRERY</div></div></div>
     <div id="job" hidden>
       <span id="job-text"></span>
       <div id="job-bar"><div></div></div>
@@ -169,7 +202,26 @@
 
     <div class="group">
       <span class="label">SONG</span>
-      <div class="row"><input type="text" id="link" placeholder="https://orrery.vectorclash.com/#c=…" spellcheck="false"><button class="btn" id="load">LOAD</button></div>
+      <div class="row"><input type="text" id="link" placeholder="https://orrery.vectorclash.com/#c=…" spellcheck="false"><button class="btn" id="load">LOAD</button><button class="btn" id="lib-open" aria-expanded="false" aria-controls="lib" title="Pick one you've kept">LIBRARY</button></div>
+      <div id="lib" hidden>
+        <form id="lib-email-form" hidden>
+          <div class="about">Sign in as on the site to pick from what you've kept. You'll be emailed a code. Nothing here changes your library.</div>
+          <div class="row"><input type="email" id="lib-email" placeholder="you@example.com" aria-label="Email" autocomplete="email" spellcheck="false" required><button class="btn">SEND CODE</button></div>
+        </form>
+        <form id="lib-code-form" hidden>
+          <div class="about" id="lib-code-about"></div>
+          <div class="row"><input type="text" id="lib-code" placeholder="000000" aria-label="Code" inputmode="numeric" autocomplete="one-time-code" maxlength="12" spellcheck="false" required><button class="btn">SIGN IN</button></div>
+          <div class="row" style="gap: 16px"><button type="button" class="lib-link" id="lib-other">OTHER EMAIL</button><button type="button" class="lib-link" id="lib-again">SEND AGAIN</button></div>
+        </form>
+        <div class="about" id="lib-error" role="alert" hidden></div>
+        <div class="about" id="lib-waiting" hidden>You're signed in, but not let in to keep a library yet.</div>
+        <div id="lib-in" hidden>
+          <div class="choice" id="lib-tabs"><button type="button" data-v="song">SONGS</button><button type="button" data-v="loop">LOOPS</button></div>
+          <input type="search" id="lib-search" placeholder="SEARCH NAME, GENRE, KEY, BPM" aria-label="Search your library" autocomplete="off" spellcheck="false">
+          <div id="lib-list"><fieldset id="lib-rows" aria-label="Your library"></fieldset><div class="about" id="lib-none" hidden></div></div>
+        </div>
+        <div id="lib-foot" hidden><span class="about" id="lib-state"></span><button class="lib-link" id="lib-refresh">REFRESH</button><button class="lib-link" id="lib-signout">SIGN OUT</button></div>
+      </div>
       <div class="row" id="loop-row" hidden><span class="label">LOOP LENGTH</span><input type="number" id="loop-seconds" min="10" max="600" step="5" value="60"><span class="label">S</span></div>
       <div class="about" id="song-about"></div>
     </div>
