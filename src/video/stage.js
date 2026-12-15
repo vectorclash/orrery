@@ -32,7 +32,8 @@ import { mirrors, updateMirrors } from '../visuals/mirrors.js';
 import { updateFrame } from '../visuals/animate.js';
 import { render, post } from '../visuals/post.js';
 import { resetMusic } from '../visuals/music.js';
-import { seePlan } from '../visuals/stars.js';
+import { setTelescope, telescopeOf } from '../visuals/stars.js';
+import { TELESCOPES } from '../visuals/telescopes.js';
 import { standInAnalyser } from './analyser.js';
 import { chain, fx } from './fx.js';
 import { EVENTS } from './catalog.js';
@@ -98,13 +99,13 @@ async function load(songPlan, loopSeconds, onProgress) {
   };
   plan = null; // planned from this take by the next configure, whatever settings came before it
   clock = -1;
-  // The song's telescope, from the first frame, drawn large enough for 4K.
-  await seePlan(songPlan, { now: true, px: 1024 });
+  await showStars();
   warmUp();
   return {
     duration,
     channels: [buffer.getChannelData(0), buffer.getChannelData(1)],
     autoStyle: styleFor(songPlan),
+    autoStars: telescopeOf(songPlan),
     autoIntensity: intensityFor(songPlan),
   };
 }
@@ -121,11 +122,23 @@ function warmUp() {
   updateMirrors({ dt: 0 });
 }
 
+// ── The stars ──
+// The telescope the stars are seen through: STARS in the studio, or on AUTO
+// the song's own, as the site shows it. Straight there, no fade, drawn large
+// enough for 4K. Every drawing waits for it, so none has the last one's stars.
+let starsShown = Promise.resolve();
+function showStars(choice = settings?.stars) {
+  const name = TELESCOPES.includes(choice) ? choice : telescopeOf(take.plan);
+  starsShown = setTelescope(name, { now: true, px: 1024 });
+  return starsShown;
+}
+
 // ── Settings ──
 // { style, look, camera, variant, intensity, grade, allow: { effect: bool }
 // (ticked or not on the bench; unsaid, as the style has it), strength:
 // { effect: 0…2 }, solo: [effect...], titles: { on, opening, closing } }
 function configure(next) {
+  if (take && next.stars !== settings?.stars) showStars(next.stars);
   const replan = !plan || !settings || ['style', 'look', 'camera', 'variant'].some(k => settings[k] !== next[k]);
   settings = next;
   if (replan && take) {
@@ -235,6 +248,7 @@ function seek(t) {
 // the same time (paused, a setting changed), it's the same moment: the
 // effects' own clocks -- trails, the turning folds, grain -- don't move on.
 async function drawAt(t, width, height, jumped = false) {
+  await starsShown;
   if (canvas.width !== width || canvas.height !== height) setRenderSize(width, height, 1, { fit: true });
   await useTitles();
   frameAt(t, jumped);
@@ -278,7 +292,8 @@ function frameAt(t, jumped = false) {
 // scaled to the new size (see fx.js), and the preview goes back to its own
 // size unchanged. Read in the same task as it's drawn: the buffer is
 // cleared once presented.
-function still(t, width, height) {
+async function still(t, width, height) {
+  await starsShown;
   const kept = settings;
   settings = { ...settings, titles: { ...settings.titles, on: false } };
   try {
@@ -305,6 +320,7 @@ async function encode({ width, height, fps = 30, motionBlur = false, tags = {}, 
   // the bitrate asked of it (76 kbit/s whatever's asked, measured in 27.2), and
   // Firefox has none. Registered, it's used before the browser's.
   (await import('@mediabunny/aac-encoder')).registerAacEncoder();
+  await starsShown;
   setRenderSize(width, height, 1, { fit: true });
   await useTitles();
 

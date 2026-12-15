@@ -28,7 +28,7 @@ const screen = $('screen'), stageBox = $('stage');
 
 // ─── Settings ─────────────────────────────────────────────────────────────────
 const defaults = {
-  look: 'song', style: 'AUTO', camera: 'directed', variant: 0, intensity: null, grade: 'auto',
+  look: 'song', stars: 'auto', style: 'AUTO', camera: 'directed', variant: 0, intensity: null, grade: 'auto',
   allow: {}, strength: {}, solo: [],
   titles: { on: false, opening: { title: 'Orrery', about: '' }, closing: { title: 'Orrery', about: 'orrery.vectorclash.com' } },
   size: '1920x1080', fps: 30, motionBlur: 0, link: '', loopSeconds: 60,
@@ -59,7 +59,7 @@ let ctx = null, buffer = null, source = null, startedAt = 0, offset = 0, playing
 let shown = null;                 // while playing: the time of the frame on the screen
 let jumped = false;               // the playhead was moved: the next frame drawn starts afresh
 let making = null;                // the frame of a video being made
-let autoStyle = 'CLUB', autoIntensity = 1, sections = [], rhythm = null;
+let autoStyle = 'CLUB', autoStars = null, autoIntensity = 1, sections = [], rhythm = null;
 
 const style = () => (settings.style === 'AUTO' ? autoStyle : settings.style);
 const outSize = () => settings.size.split('x').map(Number);
@@ -162,6 +162,7 @@ async function load() {
     const got = await stage.load(plan, settings.loopSeconds, f => job(`LOADING · RENDERING THE AUDIO ${Math.round(f * 100)}%`, f));
     preview = stage; loaded = got;
     autoStyle = loaded.autoStyle;
+    autoStars = loaded.autoStars;
     autoIntensity = loaded.autoIntensity;
     if (!ctx) ctx = new AudioContext({ sampleRate: SAMPLE_RATE });
     buffer = new AudioBuffer({ length: loaded.channels[0].length, numberOfChannels: 2, sampleRate: SAMPLE_RATE });
@@ -189,7 +190,7 @@ async function load() {
 // ─── Settings to the stage ────────────────────────────────────────────────────
 function stageSettings() {
   return {
-    style: style(), look: settings.look, camera: settings.camera, variant: settings.variant,
+    style: style(), look: settings.look, stars: settings.stars, camera: settings.camera, variant: settings.variant,
     intensity: settings.intensity, grade: settings.grade,
     allow: settings.allow, strength: settings.strength, solo: settings.solo,
     titles: settings.titles,
@@ -407,7 +408,7 @@ async function picture(size, make, name) {
   stop();
   setPictures(false);
   try {
-    const blob = await make(preview.still(offset, ...size));
+    const blob = await make(await preview.still(offset, ...size));
     saveBlob(blob, name);
     endJob(`SAVED ${name} · ${size.join('×')} · ${Math.round(blob.size / 1000)} KB`);
   } catch (err) {
@@ -454,6 +455,7 @@ function choice(id, key, parse = v => v) {
   });
 }
 choice('look', 'look');
+choice('stars', 'stars');
 choice('style', 'style');
 choice('camera', 'camera');
 choice('grade', 'grade');
@@ -644,10 +646,11 @@ new ResizeObserver(([e]) => { if (e.contentRect.width !== fxWidth) { fxWidth = e
 $('fx-all').addEventListener('click', () => { settings.solo = []; apply(); });
 
 function showSettings() {
-  for (const [id, key] of [['look', 'look'], ['style', 'style'], ['camera', 'camera'], ['grade', 'grade'], ['size', 'size'], ['fps', 'fps'], ['blur', 'motionBlur']]) {
+  for (const [id, key] of [['look', 'look'], ['stars', 'stars'], ['style', 'style'], ['camera', 'camera'], ['grade', 'grade'], ['size', 'size'], ['fps', 'fps'], ['blur', 'motionBlur']]) {
     $(id).querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === String(settings[key])));
   }
   $('style').querySelector('[data-v="AUTO"]').textContent = loaded ? `AUTO (${autoStyle})` : 'AUTO';
+  $('stars').querySelector('[data-v="auto"]').textContent = loaded && autoStars ? `AUTO (${autoStars.toUpperCase()})` : 'AUTO';
   $('style-about').textContent = STYLE_ABOUT[style()] ?? '';
   const k = settings.intensity ?? autoIntensity;
   $('intensity').value = Math.round(k * 100);
