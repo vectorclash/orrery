@@ -10,6 +10,7 @@ import { render } from './post.js';
 import { updateStars } from './stars.js';
 import { updateNebulae } from './nebula.js';
 import { audio, syncLatency } from '../audio/context.js';
+import { updateLogo } from '../logo/live.js';
 import { state } from '../state.js';
 
 // ─── A frame ──────────────────────────────────────────────────────────────────
@@ -85,7 +86,9 @@ export function drawFrame(t, dt) {
 function animate(timestamp) {
   requestAnimationFrame(animate);
   clock.update(timestamp);
-  drawFrame(clock.getElapsed(), Math.min(0.1, clock.getDelta()));
+  const dt = Math.min(0.1, clock.getDelta());
+  drawFrame(clock.getElapsed(), dt);
+  updateLogo(dt); // the page's logo, not the scene: a music video has none
 }
 
 export function startAnimation() {

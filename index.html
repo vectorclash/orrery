@@ -105,7 +105,9 @@
     /* The page's heading, alone in the top-left corner: the lockup on wide
        screens, the mark on narrow ones (a <picture>). Not a link: on a page
        that plays, going "home" would only stop it. Drawn by scripts/logo.js;
-       the shadow is the --halo text gets, so it reads over a bright star. */
+       src/logo/live.js swaps it for an inline SVG whose spectrum follows the
+       music (same size, same drawing at rest). The shadow is the --halo text
+       gets, so it reads over a bright star. */
     #brand {
       position: fixed;
       top: 18px;
@@ -115,10 +117,10 @@
       line-height: 0;
       filter: drop-shadow(0 1px 2px #000) drop-shadow(0 0 8px rgba(0, 0, 0, 0.8));
     }
-    #brand img { display: block; height: 35px; width: auto; }
+    #brand img, #brand svg { display: block; height: 35px; width: auto; }
     @media (max-width: 759px) {
       #brand { left: calc(16px + env(safe-area-inset-left, 0px)); top: 16px; }
-      #brand img { height: 36px; }
+      #brand img, #brand svg { height: 36px; }
     }
 
     /* ─── YouTube ─────────────────────────────────────────────────────────── */

@@ -1,5 +1,6 @@
-{
- "source": "Courier Prime Regular (fonts/courier-prime-400.woff2, SIL Open Font License), outlines in font units, y up",
+// The wordmark's letters: Courier Prime Regular (fonts/courier-prime-400.woff2, SIL Open Font License), outlines in font units, y up.
+// Taken from the hosted font once, so neither the site nor scripts/logo.js needs the font file.
+export const GLYPHS = {
  "unitsPerEm": 2048,
  "capHeight": 1187,
  "glyphs": {
@@ -44,4 +45,4 @@
    ]
   }
  }
-}
+};
