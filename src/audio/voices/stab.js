@@ -5,6 +5,7 @@ import { logNote } from '../notes.js';
 import { harmony } from '../harmony.js';
 import { osc, gain, filter, send } from '../synth.js';
 import { barIndex, inBar, step16 } from '../meter.js';
+import { production } from '../production.js';
 
 // House chord stab: a short, plucky minor-seventh chord on the off-beats and
 // syncopations -- the organ/M1 stab of deep house and garage. Every stab is
@@ -28,6 +29,11 @@ const PATTERNS = [
 // genre's, techno and afro house stabbing like deep house.
 const GENRE_PATTERNS = {
   house: PATTERNS,
+  // Deep house: two or three a bar and the echo in between.
+  deep: [
+    '...x..x.........', '......x......x..', '...x......x.....', '..x..x..........',
+    'x.....x.........', '..........x..x..', '..x.......x.....', '...x..x......x..',
+  ],
   // Dub techno: few stabs, far apart, for the echo to fill.
   techno: [
     '..x.......x..x..',
@@ -62,7 +68,7 @@ const GENRE_PATTERNS = {
   ],
 };
 const PATTERNS_FOR = {
-  'DEEP HOUSE': 'house', TECHNO: 'techno', 'MELODIC TECHNO': 'techno', 'UK GARAGE': 'garage',
+  'DEEP HOUSE': 'deep', TECHNO: 'techno', 'MELODIC TECHNO': 'techno', 'UK GARAGE': 'garage',
   'NU-DISCO': 'disco', 'AFRO HOUSE': 'afro', AMAPIANO: 'afro', AFROBEATS: 'afro',
   REGGAE: 'reggae', DUBSTEP: 'techno', 'TRIP-HOP': 'techno', JUNGLE: 'techno',
 };
@@ -111,7 +117,7 @@ function play(t, b) {
   env.gain.setTargetAtTime(peak * 0.45, t + 0.003, len * 0.35);
   env.gain.setTargetAtTime(0, t + len, 0.04);
   lp.connect(env); env.connect(bus);
-  send(env, audio.echoSend, 0.32);
+  send(env, audio.echoSend, production()?.echo?.stab ?? 0.32);
   send(env, audio.reverbSend, lerp(0.15, 0.45, state.spaciousness));
   return 0.25;
 }

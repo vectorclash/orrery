@@ -27,7 +27,7 @@ const HIT = {
   kick: 'kick', k808: 'kick', k909: 'kick', taiko: 'kick', khard: 'kick', tGe: 'kick', ckick: 'kick',
   tNa: 'snare', tTin: 'snare', tTe: 'snare',
   snare: 'snare', clap: 'snare', rim: 'snare', btap: 'snare', brush: 'snare',
-  tomLo: 'snare', tomHi: 'snare', congaLo: 'snare', congaHi: 'snare', bell: 'snare',
+  tomLo: 'snare', tomHi: 'snare', congaLo: 'snare', congaHi: 'snare', bell: 'snare', clave: 'snare',
   gsnare: 'snare', simLo: 'snare', simMid: 'snare', simHi: 'snare', csnare: 'snare', ctomLo: 'snare', ctomHi: 'snare',
   chat: 'hat', cohat: 'hat',
   hat: 'hat', ohat: 'hat', ride: 'hat', shaker: 'hat', swish: 'hat', sweep: 'hat', chick: 'hat', tamb: 'hat', crash: 'crash',

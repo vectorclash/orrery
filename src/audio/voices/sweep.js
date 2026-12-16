@@ -1,7 +1,11 @@
-import { audio } from '../context.js';
-import { state } from '../../state.js';
+import { audio, noise, voiceIn } from '../context.js';
+import { state, beat } from '../../state.js';
 import { createVoice } from '../transport.js';
 import { song } from '../song.js';
+import { harmony } from '../harmony.js';
+import { barBeats, inBar } from '../meter.js';
+import { gain, filter } from '../synth.js';
+import { production, turned } from '../production.js';
 
 // ─── Sweep ────────────────────────────────────────────────────────────────────
 // The filter of French house and nu-disco: everything but the drums runs
@@ -49,12 +53,38 @@ export function buildClosed(b) {
   return sec.build.filter * (1 - x * x);
 }
 
+// A genre's own slow turn (see production.js), where the SWEEP control is off: through
+// each section from its top, or in a loop a whole number of times a pass, so it comes
+// round where it began.
+function turnAt(b) {
+  const turn = production()?.turn;
+  if (!turn || state.sweep > 0) return null;
+  const sec = song.sectionAt(b), phrase = turn.bars * 4;
+  if (sec) return turned(turn, b - sec.start, phrase);
+  const pass = song.current ? 0 : harmony.cycleBeats();
+  return turned(turn, b, pass ? pass / Math.max(1, Math.round(pass / phrase)) : phrase);
+}
+
+// The bed of air under a genre's chords, a bar at a time, each fading into the next.
+const WASH_FADE = 0.25;
+function wash(t, level) {
+  const bar = barBeats() * beat(), n = noise(t, bar + WASH_FADE, 0.37), hp = filter('highpass', 700, 0), g = gain(0);
+  g.gain.setValueAtTime(0, t);
+  g.gain.linearRampToValueAtTime(level, t + WASH_FADE);
+  g.gain.setValueAtTime(level, t + bar);
+  g.gain.linearRampToValueAtTime(0, t + bar + WASH_FADE);
+  n.connect(hp); hp.connect(g); g.connect(voiceIn(audio.pumped));
+}
+
 let active = false;
 
 function play(t, b) {
+  const air = production()?.wash;
+  if (air && inBar(b, 1e-9) < 1e-6 && (!song.current || song.sectionAt(b)?.drums)) wash(t, air);
   const stages = audio.sweeps;
   const build = buildClosed(b);
-  if (state.sweep <= 0 && !build) {
+  const turn = build === null ? turnAt(b) : null;
+  if (state.sweep <= 0 && !build && turn === null) {
     if (active) {
       for (const s of stages) {
         s.direct.gain.setTargetAtTime(1, t, XFADE);
@@ -64,7 +94,7 @@ function play(t, b) {
     }
     return STEP;
   }
-  const c  = build ?? closedAt(b) * state.sweep;
+  const c  = build ?? turn ?? closedAt(b) * state.sweep;
   const hz = OPEN * (SHUT / OPEN) ** c;
   const q  = -3 + 9 * c; // dB (a lowpass's Q is a resonance in dB): flat open, +6 dB shut
   for (const s of stages) {

@@ -224,6 +224,7 @@ export const harmony = {
   // starts and how long a time round it is, in beats.
   get written() { return written && { tokens: written.tokens, at: written.at, beats: written.total * chordLen() }; },
 
+  cycleBeats() { return cycle; }, // a loop's length in beats, or null
   // A loop's: its chords end at beat `beats` and start again from its first (see cycle).
   setCycle(beats) { cycle = beats || null; },
   // Beats from `beat` to the end of the loop's pass (Infinity outside a loop).

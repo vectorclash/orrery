@@ -1,5 +1,6 @@
 import { state, random } from '../state.js';
 import { seeded, hashSeed } from '../random.js';
+import { production } from './production.js';
 
 // ─── Audio context ────────────────────────────────────────────────────────────
 // A single mutable object so all voice modules always see the live references.
@@ -28,6 +29,8 @@ export const audio = {
   // long notes that were queued into the future before the user pressed stop.
   dry:        null, // centred dry signal (bass, drums)
   pumped:     null, // into dry through the sidechain pump: every voice bus and the bass
+  low:        null, // the bass's own way to dry where the slow filter mustn't reach it (see bassOut in bass.js)
+  echoes:     null, // the echo's return, which pumps in some genres (see production.js)
   gate:       null, // after the pump: a song's silent beat before a drop closes it (see gateGap)
   sweeps:     [],   // the filter sweep's stages (see sweep.js and sweepStage below)
   reverbSend: null,
@@ -342,17 +345,24 @@ const VOICE_LOW_CUT = {
 const RUMBLE_CUT = 35;
 let bassPresent = true;
 let cutShift    = 0; // octave shift the low cuts are currently tuned to
-const lowCutFor = name => (bassPresent ? VOICE_LOW_CUT[name] * 2 ** Math.min(0, cutShift) : RUMBLE_CUT);
+let cutFor      = null; // the production they and the beds' levels are set to (see production.js)
+const BEDS = new Set(['pad', 'juno', 'solina', 'organ', 'strings', 'choir', 'drone', 'supersaw', 'synthbrass']);
+const levelFor  = name => (name.startsWith('kit:') ? 1 : production()?.[BEDS.has(name) ? 'beds' : 'music'] ?? 1);
+const lowCutFor = name => (bassPresent ? (production()?.lowCut ?? 1) * VOICE_LOW_CUT[name] * 2 ** Math.min(0, cutShift) : RUMBLE_CUT);
 
 // Called every tick: retunes the low cuts when the bass comes or goes, or the
 // octave changes.
 export function updateLowCuts(on) {
-  if (on === bassPresent && state.octaveShift === cutShift) return;
+  const p = production();
+  if (on === bassPresent && state.octaveShift === cutShift && p === cutFor) return;
+  const before = cutFor;
   bassPresent = on;
+  cutFor      = p;
   cutShift    = state.octaveShift;
   const now = audio.ctx.currentTime;
   for (const [name, bus] of voiceBuses) {
     if (bus.lowCut) bus.lowCut.frequency.setTargetAtTime(lowCutFor(name), now, 0.1);
+    if (p !== before) bus.dry.gain.setTargetAtTime(levelFor(name), now, 0.1);
   }
 }
 
@@ -363,6 +373,7 @@ export function getVoiceBus(name) {
   let bus = voiceBuses.get(name);
   if (!bus) {
     const dry    = audio.ctx.createGain();
+    dry.gain.value = levelFor(name);
     const panner = audio.ctx.createStereoPanner();
     panner.pan.value = VOICE_PAN[name] ?? 0;
     let lowCut = null;
@@ -458,6 +469,9 @@ export function beginSession() {
   const gate = ctx.createGain();
   pumped.connect(gate);
   const sweeps = [sweepStage(ctx, gate, dry)];
+  // The same for a bass the slow filter leaves alone: pumped and gated, not swept.
+  const low = ctx.createGain(), lowGate = ctx.createGain();
+  low.connect(lowGate); lowGate.connect(dry);
 
   // Room bus: the whole dry mix, stereo image and all (plus the extra sends
   // of voices further back). The high-pass keeps bass and kick fundamentals
@@ -487,18 +501,22 @@ export function beginSession() {
   echoHp.connect(echoLp); echoLp.connect(left);
   left.connect(right); right.connect(feedback); feedback.connect(left);
   left.connect(merger, 0, 0); right.connect(merger, 0, 1);
-  merger.connect(echoOut); echoOut.connect(audio.masterGain);
+  const echoes = ctx.createGain();
+  merger.connect(echoOut); echoOut.connect(echoes); echoes.connect(audio.masterGain);
   // A little of the echo feeds the hall so repeats sit in the same space.
   const echoToVerb = ctx.createGain(); echoToVerb.gain.value = 0.25;
   echoOut.connect(echoToVerb); echoToVerb.connect(reverbSend);
 
-  session = { roomBus, hallBus, outputs: [dry, pumped, gate, echoOut], echo: [left, right], spaces: [] };
+  session = { roomBus, hallBus, outputs: [dry, pumped, gate, low, lowGate, echoOut, echoes], echo: [left, right], spaces: [] };
   session.space = makeSpace(ROOMS[state.room] ? state.room : 'room');
   session.space.open(0);
   session.spaces.push(session.space);
   audio.dry        = dry;
   audio.pumped     = pumped;
   audio.gate       = gate;
+  audio.low        = low;
+  audio.lowGate    = lowGate;
+  audio.echoes     = echoes;
   audio.sweeps     = sweeps;
   audio.reverbSend = reverbSend;
   audio.echoSend   = echoSend;
@@ -527,11 +545,12 @@ function sweepStage(ctx, from, into) {
 // themselves) cuts out from `from` until `to`, audio times. The echo and
 // reverb sends are left open, so the tails ring on into the silence.
 export function gateGap(from, to) {
-  const g = audio.gate.gain;
-  g.setValueAtTime(1, from);
-  g.linearRampToValueAtTime(0, from + 0.012);
-  g.setValueAtTime(0, Math.max(from + 0.012, to - 0.006));
-  g.linearRampToValueAtTime(1, to);
+  for (const { gain: g } of [audio.gate, audio.lowGate]) {
+    g.setValueAtTime(1, from);
+    g.linearRampToValueAtTime(0, from + 0.012);
+    g.setValueAtTime(0, Math.max(from + 0.012, to - 0.006));
+    g.linearRampToValueAtTime(1, to);
+  }
 }
 
 // Echo time in seconds (a dotted eighth is the classic choice).

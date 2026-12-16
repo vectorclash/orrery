@@ -57,6 +57,9 @@ export function within(stream, fn) {
 let base = 0, label = '';
 const streams = new Map();
 
+// The seed everything playing is drawn from.
+export const baseSeed = () => base;
+
 export function seedStreams(seed) {
   base = seed >>> 0;
   label = '';

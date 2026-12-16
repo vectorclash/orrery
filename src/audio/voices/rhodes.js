@@ -2,6 +2,7 @@ import { audio, getVoiceBus, noise } from '../context.js';
 import { state, beat, rand, pick, register, midiToHz, currentScale, random } from '../../state.js';
 import { createVoice } from '../transport.js';
 import { logNote } from '../notes.js';
+import { production } from '../production.js';
 import { harmony } from '../harmony.js';
 import { osc, gain, filter, send, perc, shaper } from '../synth.js';
 import { barBeats, barIndex, inBar, foldHits } from '../meter.js';
@@ -58,6 +59,15 @@ export const GENRE_COMPS = {
     [[0, 1.5], [2.5, 1.5]],
     [[0.5, 3.5]],
     [[0, 2], [2.5, 1.5]],
+  ],
+  // Deep house: a chord or two a bar, left to ring into the echo.
+  deep: [
+    [[0.75, 0.5], [1.5, 1]],
+    [[0, 1.5], [2.5, 0.5]],
+    [[1.5, 2]],
+    [[0.5, 0.5], [2.75, 1]],
+    [[0, 2.5]],
+    [[0.75, 1.5], [3.25, 0.5]],
   ],
   // Liquid drum & bass: long chords over the breaks.
   dnb: [
@@ -134,7 +144,7 @@ export const GENRE_COMPS = {
 };
 export const COMPS_FOR = {
   JAZZ: 'jazz', BLUES: 'jazz',
-  'DEEP HOUSE': 'house', 'AFRO HOUSE': 'house', AMAPIANO: 'amapiano', 'LO-FI': 'lofi',
+  'DEEP HOUSE': 'deep', 'AFRO HOUSE': 'house', AMAPIANO: 'amapiano', 'LO-FI': 'lofi',
   'LIQUID DNB': 'dnb', FUNK: 'funk', 'UK GARAGE': 'garage', 'NU-DISCO': 'disco', AFROBEATS: 'afro',
   'BOSSA NOVA': 'bossa', REGGAE: 'reggae', HOUSE: 'house', 'TRIP-HOP': 'lofi', JUNGLE: 'dnb',
   SOUL: 'soul', GOSPEL: 'gospel', 'CITY POP': 'citypop', DUBSTEP: 'dnb', PHONK: 'lofi',
@@ -202,6 +212,7 @@ function strike(t, b, lenBeats) {
   out.connect(pre); pre.connect(amp); amp.connect(cab); cab.connect(post);
   post.connect(pan); pan.connect(bus);
   send(post, audio.reverbSend, 0.3);
+  send(post, audio.echoSend, production()?.echo?.rhodes ?? 0);
 }
 
 function play(t, b) {

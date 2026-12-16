@@ -1,3 +1,4 @@
+import { producedAs } from './production.js';
 import { SCALE_NAMES, LOOKAHEAD } from '../state.js';
 import { seeded, hashSeed } from '../random.js';
 import { progressionsFor } from './harmony.js';
@@ -839,7 +840,8 @@ function arrangeIn(song, plan, roleOf, meter) {
     s.turnFrom = s.turn && s.beats > sB ? s.start + Math.floor((s.beats - 1e-9) / sB) * sB : null;
     const roles = b ? { ...s.roles, lead: b.tease ? 1 : 0, bass: b.bass || b.pedal, drums: b.drums } : s.roles;
     const voices = [];
-    for (const role of ['bed', 'motion', 'lead', 'air']) voices.push(...byRole[role].slice(0, roles[role]));
+    const most = plan.state.composer >= 2 ? producedAs(plan.state.language)?.most : null; // see production.js
+    for (const role of ['bed', 'motion', 'lead', 'air']) voices.push(...byRole[role].slice(0, Math.min(roles[role], most?.[role] ?? 9)));
     if (carriers) withMeter(s.meter ?? meter, () => assignLines(s, b, carriers, voices, sB));
     const drums = hasDrums && roles.drums ? roles.drums : null;
     let bass = hasBass && roles.bass;

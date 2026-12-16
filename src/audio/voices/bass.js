@@ -1,12 +1,14 @@
 import { audio, noise, voiceIn, cycleTime } from '../context.js';
-import { state, beat, rand, pick, lerp, currentScale, midiToHz, random } from '../../state.js';
+import { state, beat, rand, pick, lerp, currentScale, midiToHz, random, fold } from '../../state.js';
 import { createVoice } from '../transport.js';
 import { logNote } from '../notes.js';
 import { harmony, bassRoot } from '../harmony.js';
 import { song } from '../song.js';
 import { osc, gain, filter, perc, ahr, lfo, pluckBuffer, playBuffer, shaper, settle } from '../synth.js';
 import { triangleWave, chipOsc, FPS } from '../chiptune.js';
-import { meter, isFour, barBeats, barIndex, inBar, step16, heldFor, toPulse } from '../meter.js';
+import { meter, isFour, barBeats, barIndex, barStart, inBar, step16, heldFor, toPulse } from '../meter.js';
+import { nextKick } from './pump.js';
+import { production } from '../production.js';
 
 // ─── Bass ─────────────────────────────────────────────────────────────────────
 // Every style is tied to the harmonic rhythm: the chord root lands on the
@@ -23,6 +25,14 @@ const FIRST_DANCE_STYLES = ['deep', 'acid', 'rolling'];
 const GROOVE_STYLES = ['disco', '808', 'reese', 'log', 'wobble', 'slap', 'chip', 'fm'];
 export const DANCE_STYLES = [...FIRST_DANCE_STYLES, ...GROOVE_STYLES];
 const LO = 26, HI = 59; // D1 … B3
+// Where the bass goes: through the pump, and round the slow filter in a genre that has one
+// (see production.js): the music goes dark and the ground stays.
+const bassOut = () => (production()?.turn ? audio.low : audio.pumped);
+// The deep bass lives an octave under the others, where house puts it: roots from E1
+// to about D♯2, 41 to 78 Hz, felt as much as heard. In the others' register its typical
+// note was an A2, 110 Hz, and the bottom octave of the mix was all kick. The Octave
+// control could bring it down, but took the chords down with it.
+const DEEP_LO = 28, DEEP_HI = 52, DEEP_HOME = 33;
 
 // Plucked (finger bass): one-bar rhythms of [beats, note]. R root, F fifth,
 // O octave, A approach into the next chord (a chord tone if none is coming).
@@ -278,13 +288,14 @@ const SYNTH_PATTERNS = [
   'R-R-R-R-R-R-F-A-', // driving eighths into the change
 ];
 
-// Deep house: a rounded organ bass in syncopated sixteenths, leaving room for
-// the kick on the beat.
+// Deep house: a round bass in syncopated sixteenths, each note held most of the way to
+// the next: a low note needs the time, a sixteenth of one being five cycles. They ring
+// through the kicks, which duck them (see deepBass).
 const DEEP_PATTERNS = [
-  '...R..R....R..R.',
-  'R-.R..R-..R.R-..',
+  '...R--R---.R--R-',
+  'R-.R--R---R-R--.',
   '..R-..R-..R-.RA-',
-  'R..R..R.R..R..O.',
+  'R--R--R-R--R--O-',
 ];
 // Rolling (trance / EDM): sixteenths that skip the beat, where the kick is.
 const ROLLING_PATTERNS = [
@@ -293,6 +304,54 @@ const ROLLING_PATTERNS = [
   '..RR..RR..RR..RO',
 ];
 let deepPattern = DEEP_PATTERNS[0];
+// The same for the newer composers, as two-bar lines: the first bar states it, the
+// second answers and turns towards the next chord. One of the four above, over and over,
+// was a loop of a loop. Mostly root, as house bass is, with one or two other notes to
+// make it a line; and each genre that uses the deep bass its own, since trip-hop and
+// reggae were playing deep house's.
+const DEEP_FIGURES = {
+  // Syncopated round the kick, with room in it.
+  deep: [
+    '...R--R---.R--R-' + '...R--R---.F--A-',
+    'R-.R--R---R-R--.' + 'R-.R--R---7-A--.',
+    '..R-..R-..R-.RO-' + '..R-..R-..7-.FA-',
+    'R--R--R-R--R--O-' + 'R--R--R-7--F--A-',
+    'R-----.R--O-..7-' + 'R-----.R--F-..A-',
+    '..R---.R--.R-...' + '..R---.3--.F-A--',
+  ],
+  // Deep house: one long note under each chord, the kick pulsing it, and a turn.
+  held: [
+    'R---------------' + 'R-----------F---',
+    'R---------------' + 'R-------R---A---',
+    'R-----------7---' + 'R-----------A---',
+    '..R-------------' + '..R-------F-A---',
+    'R-------------R-' + 'R-------F-------',
+    'R-----R---------' + 'R-----R-----A---',
+    'R---------O-----' + 'R-----------7-A-',
+  ],
+  // Chicago: off the beat and bouncing, octaves in it.
+  house: [
+    '..R-..R-..R-..O-' + '..R-..R-..F-..A-',
+    'R--R--O---R-R---' + 'R--R--O---F-A---',
+    '..RR..O-..RR..O-' + '..RR..O-..FF..A-',
+    '...R--R---.R--R-' + '...R--O---.F--A-',
+  ],
+  // The tresillo and its answers, long notes under busy drums.
+  afro: [
+    'R-----R---..R---' + 'R-----R---..F-A-',
+    'R--R--R---..O-..' + 'R--R--3---F-A-..',
+    '..R---..R--R--..' + '..R---..F--F--A-',
+  ],
+  garage: SYNTH_FIGURES.garage,
+  lofi: FIGURES.lofi,
+  reggae: FIGURES.reggae,
+};
+const DEEP_FOR = { 'DEEP HOUSE': 'held', 'AFRO HOUSE': 'afro', AMAPIANO: 'afro', AFROBEATS: 'afro', REGGAETON: 'afro',
+  'UK GARAGE': 'garage', 'TRIP-HOP': 'lofi', 'LO-FI': 'lofi', PHONK: 'lofi', TRAP: 'lofi', REGGAE: 'reggae',
+  HOUSE: 'house', EDM: 'house', 'NU-DISCO': 'house', TRANCE: 'house', TECHNO: 'held', 'MELODIC TECHNO': 'held' };
+const deepFiguresFor = language => DEEP_FIGURES[DEEP_FOR[language] ?? 'deep'];
+let deepFigure = DEEP_FIGURES.deep[0];
+let deepFor = null;
 let rollPattern = ROLLING_PATTERNS[0];
 
 // Disco: octaves -- the root and the root an octave up, back and forth in
@@ -323,6 +382,11 @@ const LOG_PATTERNS = [
   'R..R..O...R..F..',
   '...R..R.O..R..A.',
   'R.....R..R..O.R.',
+  'R-----..R..O..R.',
+  '..R-..O..R-.....',
+  'R--R--O-....F-R-',
+  '....R-..R.O.R---',
+  'R-....7-..R-..O-',
 ];
 // Wobble (dubstep): the bass is the lead, and it talks. Not a pattern of notes but a
 // four-bar phrase of sounds (see dubBass): each event is { len (sixteenths), code (the
@@ -440,23 +504,38 @@ let curBar = -1;
 let cell   = PLUCK_RHYTHMS[0];
 let pattern = SYNTH_PATTERNS[0];
 
-const inRange = m => Math.max(LO, Math.min(HI, m));
+const inRange = m => (isLow() ? fold(m, DEEP_LO, DEEP_HI) : Math.max(LO, Math.min(HI, m)));
 const inScale = m => currentScale().includes((((m - state.rootMidi) % 12) + 12) % 12);
 
-function root(seg)     { return bassRoot(seg.degree, prev, LO, HI); }
-function nextRoot(seg) { return bassRoot(seg.next, prev, LO, HI); }
+// The deep bass's roots are always in the one octave, E1 to D♯2, whatever the key and
+// wherever its line has been, where the others settle round the tonic and follow the note
+// before (see bassRoot): in D or E♭ that was an octave's worth higher than in E, and an
+// octave jump in the line carried the roots after it up too.
+function deepRoot(degree) {
+  const up = state.octaveShift > 0 ? 12 : 0; // no room for an octave down
+  return fold(harmony.degreeNear(degree, DEEP_HOME + up), DEEP_LO + up, DEEP_LO + 11 + up);
+}
+// The log drum is amapiano's sub as much as its tune, and lives there too.
+const isLow  = () => style === 'deep' || style === 'log';
+const rootOf = degree => (isLow() ? deepRoot(degree) : bassRoot(degree, prev, LO, HI));
+function root(seg)     { return rootOf(seg.degree); }
+function nextRoot(seg) { return rootOf(seg.next); }
 function fifth(r)      { return r + 7 <= HI ? r + 7 : r - 5; }
 
 // Lead into `target` from `from`: a chromatic half step (most common), a
 // diatonic neighbour, or the target's own fifth (a dominant approach).
 function approach(target, from) {
   const dir = from > target ? 1 : -1; // come in from the side we're already on
-  const r = random();
+  // The deep bass leads in by a note of the key, always: held that long, with that much
+  // weight, one from outside it sounds like a mistake.
+  const inKey = isLow() && state.composer >= 2;
+  const r = inKey ? 0.45 + 0.55 * random() : random();
   if (r < 0.45) return inRange(target + dir);
-  if (r < 0.8) {
+  const dominant = target + (dir > 0 ? 7 : -5);
+  if (r < 0.8 || (inKey && !inScale(dominant))) {
     for (let d = 1; d <= 2; d++) if (inScale(target + dir * d)) return inRange(target + dir * d);
   }
-  return inRange(target + (dir > 0 ? 7 : -5));
+  return inRange(dominant);
 }
 
 // Composer 2's chord knows its own fifth (a diminished chord's isn't a perfect one),
@@ -476,7 +555,16 @@ function fifthOf(seg, r) {
 // bar lines, where a pattern's notes already stop.
 const room = (b, beats) => (state.composer >= 2 ? Math.min(beats, harmony.at(b).end - b) : beats);
 
+// The deep bass takes its fifths, sixths and sevenths from under the root where there's
+// room, so a line turns without leaving the low octave: the seventh a step below.
 function resolve(code, b, len) {
+  const m = resolveNote(code, b, len);
+  if (!isLow() || state.composer < 2) return m;
+  const seg = harmony.at(b);
+  const under = 'F67'.includes(code) || (code === 'A' && b + len < seg.end - 1e-6); // an A there is a fifth
+  return under && m > root(seg) && m - 12 >= DEEP_LO ? m - 12 : m;
+}
+function resolveNote(code, b, len) {
   const seg = harmony.at(b);
   const r   = root(seg);
   if (b - seg.start < 1e-6) return r; // chord arrival always gets the root
@@ -554,7 +642,7 @@ function subBass(t, midi, dur) {
   }
   const env = gain(0);
   ahr(env.gain, t, rand(0.09, 0.12), 0.03, dur - 0.06, 0.05);
-  lp.connect(env); env.connect(voiceIn(audio.pumped));
+  lp.connect(env); env.connect(voiceIn(bassOut()));
 }
 
 // The two string basses. Each was a bare Karplus–Strong string behind a fixed
@@ -613,10 +701,10 @@ function stringOut(t, src, tone, dur, level, thumpHz, push) {
   env.gain.linearRampToValueAtTime(level, t + 0.004);
   env.gain.setTargetAtTime(0, t + dur, 0.03);
   const pre = gain(push), drive = shaper(1), post = gain(Math.tanh(1) / push);
-  src.connect(tone); tone.connect(env); env.connect(pre); pre.connect(drive); drive.connect(post); post.connect(voiceIn(audio.pumped));
+  src.connect(tone); tone.connect(env); env.connect(pre); pre.connect(drive); drive.connect(post); post.connect(voiceIn(bassOut()));
   const th = noise(t, 0.03), thLp = filter('lowpass', thumpHz), thE = gain(0);
   perc(thE.gain, t, level * 0.5, 0.02, 0.001);
-  th.connect(thLp); thLp.connect(thE); thE.connect(voiceIn(audio.pumped));
+  th.connect(thLp); thLp.connect(thE); thE.connect(voiceIn(bassOut()));
 }
 
 function synthBass(t, midi, dur) {
@@ -633,7 +721,7 @@ function synthBass(t, midi, dur) {
     env.gain.setValueAtTime(0, t);
     env.gain.linearRampToValueAtTime(peak, t + 0.006);
     env.gain.setTargetAtTime(0, t + dur, 0.02);
-    o.connect(lp); lp.connect(env); env.connect(voiceIn(audio.pumped));
+    o.connect(lp); lp.connect(env); env.connect(voiceIn(bassOut()));
   }
 }
 
@@ -648,27 +736,75 @@ function rumbleBass(t, midi, dur) {
   ahr(env.gain, t, peak, 0.2, dur - 0.1, 0.5);
   const trem = osc('sine', rand(3, 6), t, end), tremG = gain(peak * 0.3);
   trem.connect(tremG); tremG.connect(env.gain);
-  lp.connect(env); env.connect(voiceIn(audio.pumped));
+  lp.connect(env); env.connect(voiceIn(bassOut()));
 }
 
-// Organ bass (the M1 of deep house): a sine with its second and third harmonics,
-// plucked -- a quick bloom, then down to a held body that stops with the note.
-function deepBass(t, midi, dur) {
+// Deep house bass, in two layers, as the records build theirs. The sub: a plain sine,
+// 41 to 78 Hz, felt more than heard, and not there at all on a small speaker. Over it the
+// body, an octave up, where a bass is heard: a round organ tone (the M1's, a sine and its
+// overtones) and a saw through a 24 dB lowpass that opens on the hit and closes into the
+// hold. The sub alone, however loud, only made the mix thinner: what one hears as a deep
+// bass is warmth between 90 and 250 Hz with weight under it.
+//
+// The sub shares its octave with the kick, so it gets out of the way: on top of the pump
+// that everything takes, a dip of its own on each beat, scaled with the pump (none in a
+// genre that has none). `b` is the beat the note starts on.
+const DEEP_SUB   = 0.14;
+const DEEP_BODY  = 0.12;
+const DEEP_PUSH  = 2.2; // how hard the body's peaks drive its saturation, unity for quiet ones
+const KICK_HOLD  = 0.05; // seconds the dip holds, while the kick's body sounds
+const KICK_BACK  = 0.15; // of a beat: the time constant it comes back with
+function deepBass(t, midi, dur, b) {
   logNote('bass', t, midi, dur, 0.85);
-  const hz = midiToHz(midi), end = t + dur + 0.1;
+  const hz = midiToHz(midi), end = t + dur + 0.25, touch = rand(0.94, 1.06);
+
+  const sub = osc('sine', hz, t, end), subE = gain(0), duck = gain(1);
+  subE.gain.setValueAtTime(0, t);
+  subE.gain.linearRampToValueAtTime(DEEP_SUB * touch, t + 0.008);
+  subE.gain.setTargetAtTime(0, t + dur, 0.03);
+  duckForKick(duck.gain, t, b, end);
+  sub.connect(subE); subE.connect(duck); duck.connect(voiceIn(bassOut()));
+
   const sum = gain(1);
-  for (const [k, lvl] of [[1, 1], [2, 0.35], [3, 0.12]]) {
+  for (const [k, lvl] of [[2, 1], [4, 0.3], [6, 0.12]]) {
     const o = osc('sine', hz * k, t, end), g = gain(lvl);
     o.connect(g); g.connect(sum);
   }
-  const lp = filter('lowpass', 600 + 600 * state.brightness, 0.7);
-  const peak = rand(0.23, 0.27); // level-matched to the other bass styles
-  const env = gain(0);
+  const low = 190 + 260 * state.brightness, open = 700 + 1300 * state.brightness;
+  const lp1 = filter('lowpass', low, 0), lp2 = filter('lowpass', low, 2);
+  for (const lp of [lp1, lp2]) {
+    lp.frequency.setValueAtTime(low, t);
+    lp.frequency.linearRampToValueAtTime(open, t + 0.012);
+    lp.frequency.setTargetAtTime(low, t + 0.012, 0.09);
+  }
+  const saw = osc('sawtooth', hz * 2, t, end), sawG = gain(0.4);
+  saw.connect(sawG); sawG.connect(lp1); lp1.connect(lp2); lp2.connect(sum);
+  const peak = DEEP_BODY * touch, env = gain(0);
   env.gain.setValueAtTime(0, t);
-  env.gain.linearRampToValueAtTime(peak, t + 0.004);
-  env.gain.setTargetAtTime(peak * 0.55, t + 0.004, 0.08);
-  env.gain.setTargetAtTime(0, t + dur, 0.025);
-  sum.connect(lp); lp.connect(env); env.connect(voiceIn(audio.pumped));
+  env.gain.linearRampToValueAtTime(peak, t + 0.005);
+  const long = Math.min(1, Math.max(0, (dur - 0.5) / 1.5)); // a long note settles slower, and less
+  env.gain.setTargetAtTime(peak * (0.6 + 0.1 * long), t + 0.005, 0.14 + 0.16 * long);
+  env.gain.setTargetAtTime(0, t + dur, 0.03);
+  const pre = gain(DEEP_PUSH), drive = shaper(1), post = gain(Math.tanh(1) / DEEP_PUSH);
+  sum.connect(env); env.connect(pre); pre.connect(drive); drive.connect(post); post.connect(voiceIn(bassOut()));
+}
+
+// Dips `param` on every beat a kick lands on from `t` (beat `b`) to `end`, starting from
+// wherever the dip of the beat before has got back to.
+function duckForKick(param, t, b, end) {
+  const floor = 1 - Math.min(0.75, 1.5 * state.pump);
+  if (floor > 1 - 1e-6) return;
+  let kick = barStart(b, 1e-9);
+  while (kick + nextKick(kick) <= b + 1e-6) kick += nextKick(kick);
+  const back = KICK_BACK * beat(), since = (b - kick) * beat() - KICK_HOLD;
+  param.setValueAtTime(since > 0 ? 1 - (1 - floor) * Math.exp(-since / back) : floor, t);
+  param.setTargetAtTime(1, Math.max(t, t - since), back);
+  for (let k = kick + nextKick(kick); ; k += nextKick(k)) {
+    const at = t + (k - b) * beat();
+    if (at >= end) return;
+    param.setTargetAtTime(floor, at, 0.005);
+    param.setTargetAtTime(1, at + KICK_HOLD, back);
+  }
 }
 
 // TB-303: one sawtooth (sometimes square) through a resonant lowpass whose
@@ -696,7 +832,7 @@ function acidNote(t, midi, dur, accent, toMidi) {
   env.gain.linearRampToValueAtTime(peak, t + 0.003);
   env.gain.setTargetAtTime(peak * 0.7, t + 0.003, 0.1);
   env.gain.setTargetAtTime(0, t + dur, 0.015);
-  o.connect(lp); lp.connect(drive); drive.connect(env); env.connect(voiceIn(audio.pumped));
+  o.connect(lp); lp.connect(drive); drive.connect(env); env.connect(voiceIn(bassOut()));
 }
 const lerpN = (a, b, x) => a + (b - a) * x;
 const transport_bars = t => cycleTime(t) / (beat() * 4); // in a loop, from the top of its pass
@@ -720,7 +856,7 @@ function discoBass(t, midi, dur) {
   env.gain.linearRampToValueAtTime(peak, t + 0.003);
   env.gain.setTargetAtTime(peak * 0.7, t + 0.003, 0.09);
   env.gain.setTargetAtTime(0, t + dur, 0.02);
-  sum.connect(lp); lp.connect(env); env.connect(voiceIn(audio.pumped));
+  sum.connect(lp); lp.connect(env); env.connect(voiceIn(bassOut()));
 }
 
 // 808: a sine with a fast pitch drop (the punch), saturated so it is heard on
@@ -752,7 +888,7 @@ function bass808(t, midi, dur, fromMidi) {
     o.connect(pre); pre.connect(drive); drive.connect(tone); tone.connect(env);
   } else o.connect(drive);
   if (!hyper) drive.connect(env);
-  env.connect(voiceIn(audio.pumped));
+  env.connect(voiceIn(bassOut()));
 }
 
 // Reese: two saws a few cents apart, beating slowly against each other (the
@@ -773,7 +909,7 @@ function reeseBass(t, midi, dur) {
   env.gain.setTargetAtTime(0, t + dur, 0.05);
   saws.connect(lp); lp.connect(env);
   sub.connect(subG); subG.connect(env);
-  env.connect(voiceIn(audio.pumped));
+  env.connect(voiceIn(bassOut()));
 }
 
 // Log drum: the amapiano bass -- a hollow, pitched knock. A sine that drops
@@ -781,7 +917,7 @@ function reeseBass(t, midi, dur) {
 // closes behind the hit; it rings briefly rather than holding.
 function logDrum(t, midi, dur) {
   logNote('bass', t, midi, dur, 0.9);
-  const hz = midiToHz(midi), ring = Math.min(dur, 0.5), end = t + ring + 0.3;
+  const hz = midiToHz(midi), ring = Math.min(dur, 0.8), end = t + ring + 0.4;
   const o = osc('sine', hz * 2.2, t, end);
   o.frequency.setValueAtTime(hz * 2.2, t);
   o.frequency.exponentialRampToValueAtTime(hz, t + 0.03);
@@ -798,10 +934,10 @@ function logDrum(t, midi, dur) {
   env.gain.linearRampToValueAtTime(peak, t + 0.002);
   env.gain.setTargetAtTime(peak * 0.45, t + 0.002, 0.12);
   env.gain.setTargetAtTime(0, t + ring, 0.06);
-  sum.connect(lp); lp.connect(drive); drive.connect(env); env.connect(voiceIn(audio.pumped));
+  sum.connect(lp); lp.connect(drive); drive.connect(env); env.connect(voiceIn(bassOut()));
   const knock = noise(t, 0.02), bp = filter('bandpass', 750, 1.5), kG = gain(0);
   perc(kG.gain, t, peak * 0.5, 0.015, 0.0005);
-  knock.connect(bp); bp.connect(kG); kG.connect(voiceIn(audio.pumped));
+  knock.connect(bp); bp.connect(kG); kG.connect(voiceIn(bassOut()));
 }
 
 // Dubstep's bass: four sounds over one sub, each a machine with a wobble (`rate`
@@ -898,7 +1034,7 @@ function dubBass(t, midi, dur, { sound = 'wub', rate = 2, ratio = 1 } = {}) {
   subG.gain.linearRampToValueAtTime(0.09, t + 0.006);
   subG.gain.setTargetAtTime(0, t + dur, 0.02);
   sub.connect(subSat); subSat.connect(subG);
-  env.connect(voiceIn(audio.pumped)); subG.connect(voiceIn(audio.pumped));
+  env.connect(voiceIn(bassOut())); subG.connect(voiceIn(bassOut()));
 }
 
 // Slap bass: the electric bass (see fingerBass) struck with the thumb's knuckle, so
@@ -933,7 +1069,7 @@ function chipBass(t, midi, dur) {
   env.gain.setValueAtTime(CHIP_LEVEL, t + len);
   env.gain.linearRampToValueAtTime(0, t + len + 0.004);
   const drive = shaper(1.4);
-  o.connect(env); env.connect(drive); drive.connect(voiceIn(audio.pumped));
+  o.connect(env); env.connect(drive); drive.connect(voiceIn(bassOut()));
 }
 
 // FM bass: a sine carrier and a modulator at its own pitch whose depth starts high
@@ -955,7 +1091,7 @@ function fmBass(t, midi, dur) {
   env.gain.setTargetAtTime(FM_LEVEL * 0.65, t + 0.002, 0.25);
   env.gain.setTargetAtTime(0, t + dur, 0.02);
   const drive = shaper(1.3);
-  car.connect(env); env.connect(drive); drive.connect(voiceIn(audio.pumped));
+  car.connect(env); env.connect(drive); drive.connect(voiceIn(bassOut()));
 }
 
 // ─── Scheduling ───────────────────────────────────────────────────────────────
@@ -970,7 +1106,7 @@ function pedal(t, b, sec) {
   const dur = beat() * 0.5 * 0.6;
   prev = midi;
   if (style === 'acid') acidNote(t, midi, dur, off, null);
-  else if (style === 'deep') deepBass(t, midi, dur);
+  else if (style === 'deep') deepBass(t, midi, dur, b);
   else if (style === 'disco') discoBass(t, midi, dur);
   else if (style === 'reese') reeseBass(t, midi, dur);
   else if (style === 'log') logDrum(t, midi, dur);
@@ -1027,6 +1163,10 @@ function play(t, b) {
     acidNote(t, midi, beat() * 0.25 * (slideTo !== null ? 1.02 : 0.6), s.accent, slideTo);
     return 0.25;
   }
+  if (style === 'deep' && state.composer >= 2) {
+    if (deepFor !== state.language) { deepFigure = pick(deepFiguresFor(state.language)); deepFor = state.language; }
+    return figureStep(deepFigure, t, b, pos, (at, midi, sec) => deepBass(at, midi, sec * 0.92, b));
+  }
   if (style === 'deep' || style === 'rolling') {
     const pat = style === 'deep' ? deepPattern : rollPattern;
     const i = step16(pos), ch = pat[i];
@@ -1034,7 +1174,7 @@ function play(t, b) {
       const n = heldFor(pat, pos);
       const midi = resolve(ch, b, n / 4);
       prev = midi;
-      if (style === 'deep') deepBass(t, midi, room(b, n / 4) * beat() * 0.85);
+      if (style === 'deep') deepBass(t, midi, room(b, n / 4) * beat() * 0.92, b);
       else synthBass(t, midi, room(b, n / 4) * beat() * 0.7);
     }
     return 0.25;
@@ -1154,7 +1294,8 @@ export const bassVoice = {
     voice.draw(() => {
       if (state.composer >= 2) { figure = pick(figuresFor(state.language)); figureFor = state.language; } else cell = pick(PLUCK_RHYTHMS);
       if (state.composer >= 2) { synthFigure = pick(synthFiguresFor(state.language)); synthFor = state.language; } else pattern = pick(SYNTH_PATTERNS);
-      deepPattern = pick(DEEP_PATTERNS); rollPattern = pick(ROLLING_PATTERNS);
+      if (state.composer >= 2) { deepFigure = pick(deepFiguresFor(state.language)); deepFor = state.language; } else deepPattern = pick(DEEP_PATTERNS);
+      rollPattern = pick(ROLLING_PATTERNS);
     });
   },
   setStyle(s) { style = s; },
