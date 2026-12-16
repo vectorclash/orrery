@@ -4,6 +4,7 @@ import { createVoice } from '../transport.js';
 import { seeded, hashSeed, baseSeed, restream, within, stream } from '../../random.js';
 import { song } from '../song.js';
 import { producedAs } from '../production.js';
+import { BUILT, KIT_FOR, SOUNDS } from './kits.js';
 import { logHit } from '../notes.js';
 import { osc, gain, filter, send, perc, shaper } from '../synth.js';
 import { triangleWave, chipOsc, chipNoise, frames, decay } from '../chiptune.js';
@@ -12,7 +13,8 @@ import { meter, FOUR, METER_DRUMS, barIndex, barStart } from '../meter.js';
 // ─── Kit ──────────────────────────────────────────────────────────────────────
 // Each piece takes (t, velocity). Kick/snare/clap sit centre; the rest are
 // spread across the stereo field the way a kit is miked.
-const out = piece => (piece ? getVoiceBus(`kit:${piece}`).dry : voiceIn(audio.dry));
+let through = null; // a sampler some pieces are played through (see sampled)
+const out = piece => through ?? (piece ? getVoiceBus(`kit:${piece}`).dry : voiceIn(audio.dry));
 
 function kick(t, v) {
   const body = osc('sine', 160, t, t + 0.5);
@@ -494,16 +496,17 @@ const hardness = vel => Math.max(0, Math.min(1, (vel - 0.15) / 0.95));
 // falls (a drum machine's kick sweeps two octaves; a real one a few tones), a
 // second mode gives it the shell's knock, and the beater is a soft thump with a
 // click on top that grows with the stroke.
-function kickA(t, v, vel = 1) {
+// `pitch`, `ring` and `beater`: the drum chosen, how it's damped, and how hard the beater.
+function kickA(t, v, vel = 1, { pitch = 1, ring = 1, beater: felt = 1 } = {}) {
   const u = random(), h = hardness(vel), o = out();
-  const f = 58 * (1 + 0.03 * (u - 0.5));
+  const f = 58 * pitch * (1 + (tone - 1) * 0.5) * (1 + 0.03 * (u - 0.5));
   const head = osc('sine', f, t, t + 0.6), sat = shaper(1.2), e = gain(0);
   head.frequency.setValueAtTime(f * (1.6 + 0.6 * h), t);
   head.frequency.exponentialRampToValueAtTime(f * 1.07, t + 0.03);
   head.frequency.exponentialRampToValueAtTime(f, t + 0.22);
   e.gain.setValueAtTime(0, t);
   e.gain.linearRampToValueAtTime(v, t + 0.003);
-  e.gain.setTargetAtTime(0, t + 0.003, 0.085 + 0.02 * h);
+  e.gain.setTargetAtTime(0, t + 0.003, (0.085 + 0.02 * h) * ring);
   head.connect(sat); sat.connect(e); e.connect(o);
   const shell = osc('sine', f * 2.3, t, t + 0.2), sE = gain(0);
   shell.frequency.setValueAtTime(f * 2.3 * (1 + 0.12 * h), t);
@@ -514,21 +517,22 @@ function kickA(t, v, vel = 1) {
   perc(tE.gain, t, v * 0.55, 0.03, 0.001);
   thump.connect(tLp); tLp.connect(tE); tE.connect(o);
   const beater = noise(t, 0.03, u), bBp = filter('bandpass', 2400 + 1800 * h, 1.1), bE = gain(0);
-  perc(bE.gain, t, v * (0.18 + 0.5 * h), 0.011, 0.0005);
+  perc(bE.gain, t, v * (0.18 + 0.5 * h) * felt, 0.011, 0.0005);
   beater.connect(bBp); bBp.connect(bE); bE.connect(o);
 }
 
 // Snare: the batter head's first modes, the shell's crack around 900 Hz, the
 // stick, and the wires under the other head -- broad, bright on a hard stroke and
 // darkening as they settle, where the machine's are one fixed band.
-function snareA(t, v, vel = 1) {
+// `pitch` the drum, `ring` how open it's left, `rattle` how tight its wires.
+function snareA(t, v, vel = 1, { pitch = 1, ring = 1, rattle = 1 } = {}) {
   const u = random(), h = hardness(vel), o = out();
-  const tune = 1 + 0.025 * (u - 0.5);
+  const tune = pitch * tone * (1 + 0.025 * (u - 0.5));
   for (const [f, level, decay] of [[192, 0.5, 0.11], [338, 0.36, 0.075], [452, 0.15, 0.05], [566, 0.1, 0.035]]) {
-    const m = osc('sine', f * tune, t, t + decay * 1.3 + 0.05), e = gain(0);
+    const m = osc('sine', f * tune, t, t + decay * ring * 1.3 + 0.05), e = gain(0);
     m.frequency.setValueAtTime(f * tune * (1 + 0.1 * h), t);
     m.frequency.exponentialRampToValueAtTime(f * tune, t + 0.03);
-    perc(e.gain, t, v * level, decay * (0.8 + 0.4 * h), 0.001);
+    perc(e.gain, t, v * level, decay * ring * (0.8 + 0.4 * h), 0.001);
     m.connect(e); e.connect(o);
   }
   const crack = noise(t, 0.09, (u + 0.21) % 1), cBp = filter('bandpass', 950 * tune, 1.5), cE = gain(0);
@@ -537,7 +541,7 @@ function snareA(t, v, vel = 1) {
   const wires = noise(t, 0.34, u), hp = filter('highpass', 1500, 0.7), lp = filter('lowpass', 12000, 0.7), wE = gain(0);
   lp.frequency.setValueAtTime(5200 + 7800 * h, t);
   lp.frequency.exponentialRampToValueAtTime(3400, t + 0.22);
-  perc(wE.gain, t, v * (0.62 + 0.3 * h) * (0.9 + 0.2 * u), 0.13 + 0.09 * h, 0.002);
+  perc(wE.gain, t, v * rattle * (0.62 + 0.3 * h) * (0.9 + 0.2 * u), (0.13 + 0.09 * h) * ring, 0.002);
   wires.connect(hp); hp.connect(lp); lp.connect(wE); wE.connect(o);
   const stick = noise(t, 0.012, (u + 0.63) % 1), sHp = filter('highpass', 3200), sE = gain(0);
   perc(sE.gain, t, v * 0.7 * h, 0.004, 0.0003);
@@ -550,16 +554,16 @@ function snareA(t, v, vel = 1) {
 // tip, the shank, nearer the edge), and a little of the metal for its shimmer.
 // A soft stroke has less top. Closed, they ring a moment after the tick; open,
 // they wash, the highs going first.
-function hatA(t, v, vel = 1, open = false) {
+function hatA(t, v, vel = 1, open = false, loose = false) {
   const u = random(), h = hardness(vel);
-  const decay = open ? 0.5 + 0.2 * h : 0.04 + 0.025 * u;
+  const decay = open ? 0.5 + 0.2 * h : loose ? 0.13 + 0.08 * h : 0.04 + 0.025 * u;
   const dur = decay + 0.08;
   const body = gain(1);
   noise(t, dur, u).connect(body);
   const m = metal(t, dur), mG = gain(0.5);
   m.connect(mG); mG.connect(body);
   const hp = filter('highpass', 3400, 0.7), lp = filter('lowpass', 7000 + 9000 * h, 0.7);
-  const p1 = filter('peaking', 4700 * (1 + 0.1 * (u - 0.5)), 2.5), p2 = filter('peaking', 9200 * (1 + 0.08 * (0.5 - u)), 2);
+  const p1 = filter('peaking', 4700 * tone * (1 + 0.1 * (u - 0.5)), 2.5), p2 = filter('peaking', 9200 * tone * (1 + 0.08 * (0.5 - u)), 2);
   p1.gain.value = 5; p2.gain.value = 6;
   if (open) { lp.frequency.setValueAtTime(7000 + 9000 * h, t); lp.frequency.exponentialRampToValueAtTime(6000, t + decay); }
   const env = gain(0);
@@ -770,6 +774,35 @@ function claves(t, v) {
   send(e, audio.reverbSend, 0.35);
 }
 
+// The 808's snare: two sines and a short breath of noise, all note and no rattle.
+function snare808(t, v) {
+  for (const [f, level, decay] of [[178, 0.75, 0.13], [330, 0.4, 0.07]]) {
+    const o = osc('sine', f * tone, t, t + decay + 0.05), e = gain(0);
+    perc(e.gain, t, v * level, decay, 0.0008);
+    o.connect(e); e.connect(out());
+  }
+  const n = noise(t, 0.2, 0.19), hp = filter('highpass', 2600 * tone, 0), lp = filter('lowpass', 9500, 0), e = gain(0);
+  perc(e.gain, t, v * 0.6, 0.11, 0.0008);
+  n.connect(hp); hp.connect(lp); lp.connect(e); e.connect(out());
+  send(e, audio.reverbSend, 0.25);
+}
+// The big electronic snare: the 909's with a clap's crack across it and a long room behind.
+function snareBig(t, v) {
+  snare909(t, v);
+  const n = noise(t, 0.4, 0.83), bp = filter('bandpass', 2100 * tone, 0.6), e = gain(0);
+  perc(e.gain, t, v * 0.7, 0.24, 0.001);
+  n.connect(bp); bp.connect(e); e.connect(out());
+  send(e, audio.reverbSend, 0.8);
+}
+// A drummer played off a record through an old sampler: nothing above `hz`, and the
+// level pushed into its converters.
+const sampled = (play, hz, drive, piece) => (t, v, vel) => {
+  const into = filter('lowpass', hz, 1.2), pre = gain(drive), clip = shaper(1.5), post = gain(1 / drive), to = out(piece);
+  into.connect(pre); pre.connect(clip); clip.connect(post); post.connect(to);
+  through = into;
+  try { play(t, v, vel); } finally { through = null; }
+};
+
 // And the pieces that are struck skins and cymbals in any kit, a machine's included: a drum
 // machine's crash was a recording of a real one, and nobody programs a hiss for a conga.
 const STRUCK = { crash: 'crashA', tomLo: 'tomLoA', tomHi: 'tomHiA', congaLo: 'congaLoA', congaHi: 'congaHiA' };
@@ -800,6 +833,23 @@ const KIT = {
   // A drummer's hats, up where disco has them.
   hatAH:  [(t, v, vel) => hatA(t, v, vel), 0.2], ohatAH: [(t, v, vel) => hatA(t, v, vel, true), 0.095],
   sn909:  [snare909, 0.2], cwide: [clapWide, 0.4], shkS: [shakerSoft, 0.26], clave: [claves, 0.17], bellH: [cowbell, 0.1],
+  // More drums for a drummer: a dry seventies kick, a big room's; a deep snare, a tight one,
+  // one with a towel on it; hats left a little open. And the same off a record.
+  kdead:  [(t, v, vel) => kickA(t, v, vel, { pitch: 1.12, ring: 0.55, beater: 1.5 }), 0.4],
+  kbig:   [(t, v, vel) => kickA(t, v, vel, { pitch: 0.88, ring: 1.35, beater: 1.2 }), 0.36],
+  sndeep: [(t, v, vel) => snareA(t, v, vel, { pitch: 0.8, ring: 1.35, rattle: 1 }), 0.145],
+  sntight: [(t, v, vel) => snareA(t, v, vel, { pitch: 1.28, ring: 0.7, rattle: 0.9 }), 0.2],
+  sndead: [(t, v, vel) => snareA(t, v, vel, { pitch: 0.92, ring: 0.5, rattle: 0.75 }), 0.24],
+  sweepH: [sweep, 0.045], chickH: [chick, 0.6],
+  rideAH: [(t, v, vel) => rideA(t, v, vel), 0.15],
+  hatLH:  [(t, v, vel) => hatA(t, v, vel, false, true), 0.12],
+  kdust:  [sampled((t, v, vel) => kickA(t, v, vel, { pitch: 1.04, ring: 0.85, beater: 1.6 }), 2600, 3), 0.32],
+  kdust2: [sampled((t, v, vel) => kickA(t, v, vel, { pitch: 0.9, ring: 1.1, beater: 0.8 }), 1600, 4), 0.34],
+  sndust: [sampled((t, v, vel) => snareA(t, v, vel, { pitch: 0.95, ring: 0.8, rattle: 1.1 }), 5200, 4), 0.165],
+  sndust2: [sampled((t, v, vel) => snareA(t, v, vel, { pitch: 1.2, ring: 0.6, rattle: 0.9 }), 6500, 3), 0.185],
+  hatD:   [sampled((t, v, vel) => hatA(t, v, vel), 7500, 2, 'hat'), 0.2], ohatD: [sampled((t, v, vel) => hatA(t, v, vel, true), 7000, 2, 'hat'), 0.09],
+  chatH:  [(t, v) => chipHat(t, v), 0.05], cohatH: [(t, v) => chipHat(t, v, true), 0.026],
+  sn808:  [snare808, 0.24], snbig: [snareBig, 0.19], gsnareH: [gatedSnare, 0.17],
   congaLoH: [congaLoA, 0.26], congaHiH: [congaHiA, 0.24], tomLoH: [tomLoA, 0.26], tomHiH: [tomHiA, 0.22],
   // The chip kit, each level-matched (K-weighted) to the machine piece it plays.
   ckick:   [chipKick, 0.43], csnare: [chipSnare, 0.065], chat: [(t, v) => chipHat(t, v), 0.021],
@@ -1108,347 +1158,31 @@ const ORIGINAL_BRUSHES = { acoustic: true, bpm: [50, 110], swing: 0.66, human: t
 // a style is here each song or loop puts its own together, by its seed: what keeps time,
 // what plays between, what answers on two and four, and which machine they come from. The
 // kick stays as the style has it.
-// Each draw is one part of it: `time`, `between` and `back` are bars, `over` a second layer
-// of percussion where the genre has two, `kick` the kick's own bar where the genre has more
-// than one. The rest are sounds: `kicks`, `hats`, `hands`, `shakers`. A part already playing
-// a piece keeps it when a later one wants it too. `top` is how bright the genre's records
-// are: the level of the hats, shakers and tambourines together.
-const OPEN8  = '..o...o...o...o.', SHUT4 = 'g...g...g...g...';
-const HATS   = [{ hat: 'h909', ohat: 'oh909' }, { hat: 'ht909', ohat: 'oh909' }, { hat: 'h808h', ohat: 'oh808h' }];
-const DRUMMER = { hat: 'hatAH', ohat: 'ohatAH' };
-const CLUB   = { snare: 'sn909', tamb: 'tambH', ride: 'rideH', rim: 'rimH', bell: 'bellH', congaLo: 'congaLoH', congaHi: 'congaHiH', tomLo: 'tomLoH', tomHi: 'tomHiH' };
-const BUILT = {
-  deep_house: {
-    time: [
-      { ohat: OPEN8, hat: SHUT4 },                           // off-beat open hats
-      { hat: '..x...x...x...x.' },                           // the same, shut: dry and small
-      { ohat: OPEN8, hat: 'gg.ggg.ggg.ggg.g' },              // with sixteenths running under
-      { hat: 'g.ogg.ogg.ogg.og', ohat: '..............o.' }, // sixteenths, one open at the turn
-      { ohat: '......o.......o.', hat: '..o.....g.o.....' }, // half the bar each
-      { ride: OPEN8, hat: SHUT4 },                           // a ride, jazzier
-    ],
-    between: [
-      {},
-      { shaker: '.g.g.g.g.g.g.g.g' },
-      { shaker: 'o.ggo.ggo.ggo.gg' },
-      { congaHi: '...o..g....o..g.', congaLo: '.......g......o.' },
-      { congaLo: '..g....o..g..o..', rim: '......g.........' },
-      { rim: '...o..g...o..g..' },
-      { tomHi: '......g....o....', tomLo: '.............o..' },
-      { tamb: '....g.......g.g.' },
-    ],
-    back: [
-      { clap: '....x.......x...' },
-      { clap: '....x.......x...' },
-      { clap: '....x.......x..g' },
-      { clap: '............x...', rim: '....o...........' },
-      { clap: '....o.......o...', snare: '....g.......g..g' },
-    ],
-    kicks: ['k909h', 'kround', 'kround', 'kwood'],
-    hats: HATS, hands: ['c909', 'c909d', 'snapH', 'cwide'], shakers: ['shkH', 'shkS'], pieces: CLUB,
-  },
-  // House: the off-beat hat is the genre; what runs beneath it, the percussion and the
-  // clap are the record's own.
-  house: {
-    top: 0.88,
-    time: [
-      { ohat: '..x...x...x...x.', hat: SHUT4 },
-      { ohat: '..x...x...x...x.', hat: 'ogxgogxgogxgogxg' }, // sixteenths chopped by the open hat
-      { ohat: '..x...x...x...x.', ride: 'o...o...o...o...' }, // the ride on the beat, Chicago
-      { hat: 'o.xgo.xgo.xgo.xg', ohat: '......o.......x.' },
-      { ride: 'x.o.x.o.x.o.x.o.', hat: '..o...o...o...o.' }, // a ride in eighths, peak time
-      { hat: 'x.o.x.oox.o.x.oo', ohat: '..............x.' }, // eighths and a skip: jacking
-    ],
-    between: [
-      {},
-      { shaker: 'ogogogogogogogog' },
-      { shaker: 'o.ggo.ggo.ggo.gg' },
-      { tamb: '..o...o...o...o.' },
-      { tamb: '....o..g....o..g' },
-      { congaHi: '...o..o....o..g.', congaLo: 'g......o......o.' },
-      { congaHi: '..o..o...o..o...', congaLo: '.......o......oo' },
-      { bell: 'o..o..o...o.o...' },                          // a cowbell's clave
-      { rim: 'o..o..o...o.o...' },
-      { tomHi: '...o......o.....', tomLo: '......o......o..' },
-      { clave: '..o..o....o..o..' },
-    ],
-    back: [
-      { clap: '....x.......x...' },
-      { clap: '....x.......x...' },
-      { clap: '....x.......x.g.' },
-      { clap: '....x..g....x...' },
-      { clap: '....x.......x...', snare: '....o.......o...' },
-      { snare: '....x.......x...', clap: '............o...' },
-    ],
-    kicks: ['k909h', 'ktight', 'kwood', 'ktight'],
-    hats: HATS, hands: ['c909', 'c909', 'cwide', 'c909d'], shakers: ['shkH', 'shkS'], pieces: CLUB,
-  },
-  // UK garage: two-step, the second kick never where four on the floor would have it, or
-  // the four itself (speed garage). The skipping is in the hats and the woodwork.
-  garage: {
-    kick: [
-      'x.........x.....', 'x.........x.....', 'x......x..x.....', 'x.........x..o..',
-      'x.....x...x.....', 'x..o......x.....', 'x...x...x...x...',
-    ],
-    time: [
-      { hat: 'x.o.x.ogx.o.x.og' },
-      { hat: 'o.x.o.x.o.x.o.xg', ohat: '......o.........' },
-      { hat: 'g.xgg.xgg.x.g.xg', ohat: '............o...' },
-      { hat: 'x..ox..ox..ox.og' },
-      { ohat: '..o...o...o...o.', hat: 'g..gg..gg..gg..g' },
-      { ride: '..o...o...o...o.', hat: 'g..gg..gg..gg..g' },
-    ],
-    between: [
-      {},
-      { shaker: '.g.o.g.o.g.o.g.o' },
-      { shaker: 'ogogogogogogogog' },
-      { rim: '...o..o....o..o.' },
-      { rim: '.......o.o.....o' },
-      { clave: '...o..o........o' },
-      { congaHi: '...o...o.o.....o', congaLo: '......o.......o.' },
-      { tomHi: '.......o........', tomLo: '.........o.....o' },
-      { tamb: '....o.......o...' },
-    ],
-    back: [
-      { snare: '....x.......x...' },
-      { snare: '....x.......x..g' },
-      { snare: '....x..g.g..x...' },
-      { clap: '....x.......x...' },
-      { clap: '....x.......x...', snare: '.......g.g.....g' },
-      { snare: '....x.......x...', clap: '....o.......o...' },
-    ],
-    kicks: ['ktight', 'k909h', 'kwood'],
-    hats: HATS, hands: ['c909d', 'cwide', 'snapH', 'c909'], shakers: ['shkH', 'shkS'], pieces: CLUB,
-  },
-  // Techno: hats and a hard kick, and one small thing going round. Often no clap at all.
-  techno: {
-    time: [
-      { ohat: '..x...x...x...x.', hat: 'xg.gxg.gxg.gxg.g' },
-      { ohat: '..x...x...x...x.' },                          // nothing else: the loop itself
-      { hat: 'ogxgogxgogxgogxg' },                           // sixteenths, shut
-      { ride: 'x.x.x.x.x.x.x.x.', hat: '..o...o...o...o.' },
-      { ohat: '..x...x...x...x.', ride: 'o...o...o...o...' },
-      { hat: 'x.xxx.xxx.xxx.xx', ohat: '..............o.' },
-    ],
-    between: [
-      {},
-      { rim: '...g.......g..g.' },
-      { rim: 'o..o..o..o..o..o' },
-      { tomLo: '...o..o....o....', tomHi: '..........o...o.' },
-      { tomLo: '.o.....o.o......' },
-      { clave: '.......o..o.....' },
-      { shaker: 'ogogogogogogogog' },
-      { bell: '...o.......o....' },
-      { congaLo: '..o..o....o..o..' },
-    ],
-    back: [
-      {},
-      { clap: '....o.......o...' },
-      { clap: '....x.......x...' },
-      { clap: '............x...' },
-      { snare: '....o.......o...' },
-      { clap: '.......o......o.' },                          // off the beat, dub techno's
-    ],
-    kicks: ['klong', 'klong', 'k909h', 'kround'],
-    hats: HATS, hands: ['c909', 'c909d', 'cwide'], shakers: ['shkH', 'shkS'], pieces: CLUB,
-  },
-  // The softer kit of melodic techno: the same machine, further off and with skins in it.
-  melodic: {
-    top: 0.62,
-    time: [
-      { ohat: OPEN8, hat: SHUT4 },
-      { hat: '..o...o...o...o.' },
-      { hat: 'g.ogg.ogg.ogg.og', ohat: '..............o.' },
-      { ohat: OPEN8 },
-      { ride: OPEN8, hat: SHUT4 },
-      { hat: 'ggogggogggogggog' },
-    ],
-    between: [
-      {},
-      { shaker: 'o.ggo.ggo.ggo.gg' },
-      { shaker: 'ggogggogggogggog' },
-      { tomLo: '......o.......o.', tomHi: '...o......o.....' },
-      { tomLo: '...o..o....o..o.' },
-      { rim: '...o..g...o..g..' },
-      { congaHi: '...o..g....o..g.', congaLo: '......o.......o.' },
-      { clave: '...g..o...g.....' },
-      { tamb: '....g.......g...' },
-    ],
-    back: [
-      { clap: '....o.......o...' },
-      { clap: '....x.......x...' },
-      { clap: '............x...' },
-      { snare: '....o.......o...' },
-      {},
-    ],
-    kicks: ['kround', 'klong', 'k909h'],
-    hats: HATS, hands: ['c909', 'cwide', 'snapH'], shakers: ['shkS', 'shkS', 'shkH'], pieces: CLUB,
-  },
-  // Trance: the open hat on every off-beat whatever else there is, and speed in what runs
-  // between.
-  trance: {
-    top: 0.9,
-    time: [
-      { ohat: '..x...x...x...x.', hat: SHUT4 },
-      { ohat: '..x...x...x...x.', hat: 'og.gog.gog.gog.g' },
-      { ohat: '..x...x...x...x.', ride: 'o...o...o...o...' },
-      { ohat: '..x...x...x...x.', ride: 'o.o.o.o.o.o.o.o.' },
-      { ohat: '..x...x...x...x.', hat: 'xx.xxx.xxx.xxx.x' },
-    ],
-    between: [
-      {},
-      { shaker: 'ogogogogogogogog' },
-      { shaker: 'oggooggooggooggo' },
-      { tamb: '..o...o...o...o.' },
-      { rim: '...o..o....o..o.' },
-      { congaHi: '...o..o...o..o..', congaLo: '.......o.......o' },
-      { tomLo: '...o..o...o.....', tomHi: '.............o.o' },
-    ],
-    back: [
-      { clap: '....x.......x...' },
-      { clap: '....x.......x...' },
-      { clap: '....x.......x...', snare: '....x.......x...' },
-      { snare: '....x.......x...' },
-      { clap: '....x.......x..g' },
-    ],
-    kicks: ['ktight', 'k909h', 'klong'],
-    hats: HATS, hands: ['c909', 'c909d', 'cwide'], shakers: ['shkH', 'shkS'], pieces: CLUB,
-  },
-  // Disco: a drummer, or the French house producer who sampled one and put a 909 beneath.
-  // `kicks` and the rest of a drummer's pieces are left as the style has them.
-  disco: {
-    top: 0.75,
-    time: [
-      { hat: 'x..gx..gx..gx..g', ohat: '..x...x...x...x.' }, // tss-t
-      { hat: 'xo.oxo.oxo.oxo.o', ohat: '..x...x...x...x.' }, // sixteenths, pea soup
-      { ohat: '..x...x...x...x.' },
-      { hat: 'x.oox.oox.oox.oo', ohat: '......x.......x.' },
-      { hat: 'xoxoxoxoxoxoxoxo' },                           // shut, four to the floor
-      { ride: 'x.x.x.x.x.x.x.x.', hat: '....o.......o...' },
-    ],
-    between: [
-      {},
-      { tamb: 'g.g.x.g.g.g.x.g.' },
-      { tamb: '..o...o...o...o.' },
-      { congaHi: '..oo..o...oo..o.', congaLo: 'o......oo......o' },
-      { congaHi: '...o..o....o..o.', congaLo: '.......o.......o' },
-      { bell: 'x...x...x...x...' },                          // the cowbell keeping four
-      { bell: 'o.o..o.oo.o..o..' },
-      { shaker: 'ogogogogogogogog' },
-      { clave: 'o..o..o...o.o...' },
-    ],
-    back: [
-      { snare: '....x.......x...', clap: '....g.......g...' },
-      { snare: '....x.......x...' },
-      { snare: '....x.......x..g' },
-      { snare: '....x..g.g..x...' },
-      { clap: '....x.......x...', snare: '....o.......o...' },
-      { clap: '....x.......x...' },
-    ],
-    kicks: [null, null, 'ktight', 'kwood', 'k909h'],
-    hats: [DRUMMER, DRUMMER, DRUMMER, HATS[0], HATS[1]], hands: ['cwide', 'cwide', 'c909d'], shakers: ['shkH', 'shkS'],
-    pieces: { tamb: 'tambH', rim: 'rimH', bell: 'bellH', congaLo: 'congaLoH', congaHi: 'congaHiH' },
-  },
-  // Afro house: shakers and skins, two layers of them, over a round four. The hats are the
-  // least of it.
-  afro_house: {
-    top: 0.68,
-    time: [
-      { shaker: 'xgogxgogxgogxgog' },
-      { shaker: 'x.ogx.ogx.ogx.og', ohat: OPEN8 },
-      { shaker: 'ogxgogxgogxgogxg' },
-      { hat: '..o...o...o...o.', shaker: 'g.g.g.g.g.g.g.g.' },
-      { ohat: '..o.......o.....', shaker: 'xggoxggoxggoxggo' },
-      { hat: 'g.ogg.ogg.ogg.og' },
-    ],
-    between: [
-      { congaHi: '...o..o....o.o..', congaLo: '.o.....o.o......' },
-      { congaHi: 'o..o..o.o..o..o.', congaLo: '.......o.......o' },
-      { congaHi: '..o..o....o..o..', congaLo: 'o......o......oo' },
-      { congaLo: '...o..o...o...o.' },
-      { tomLo: 'o..o..o...o.o...', tomHi: '......o.......o.' },
-      { tomLo: '......o..o......', tomHi: '...o..........oo' },
-      { tomHi: '..o..o..o..o..o.' },
-    ],
-    over: [
-      {}, {},
-      { bell: 'g..g..g...g.g...' },
-      { bell: 'g.g.gg.g.g.gg.g.' },
-      { rim: 'o..o..o...o.o...' },
-      { clave: 'o..o...o..o.o...' },
-      { clave: '..o..o..o....o..' },
-      { tamb: '....o.......o...' },
-    ],
-    back: [
-      { clap: '....o.......o...' },
-      { clap: '............o...' },
-      { clap: '....o.......o...' },
-      {},
-      { rim: '....o.......o...' },
-    ],
-    kicks: ['kround', 'kround', 'kwood', 'k909h'],
-    hats: HATS, hands: ['cwide', 'snapH', 'c909d'], shakers: ['shkS', 'shkH', 'shkS'], pieces: CLUB,
-  },
-  // Amapiano: the shaker is the timekeeper, the log drum the kick's other half, so the kick
-  // itself comes and goes.
-  amapiano: {
-    kick: [
-      'x.......x.......', 'x...x...x...x...', 'o...o...o...o...', 'x.....x...x.....', 'x...............',
-    ],
-    time: [
-      { shaker: 'xgogxgogxgogxgog' },
-      { shaker: 'xgogxgogxgogxgog', ohat: OPEN8 },
-      { shaker: 'ogxgogxgogxgogxg' },
-      { shaker: 'x.ogx.ogx.ogx.og', hat: '..g...g...g...g.' },
-      { shaker: 'xxoxxxoxxxoxxxox' },
-    ],
-    between: [
-      { rim: '..o..o.o..o..o..' },
-      { rim: 'o..o..o...o.o...' },
-      { rim: '...o...o..o....o' },
-      { clave: 'o..o..o...o.o...' },
-      { congaHi: '...o...o..o...oo', congaLo: '......o.......o.' },
-      { snare: '...g..g....g..gg' },                         // the rolling ghost snares
-      { tomHi: '.......o......o.', tomLo: '..........o.....' },
-    ],
-    over: [
-      {}, {},
-      { bell: '..g..g....g..g..' },
-      { tamb: '....o.......o...' },
-      { congaHi: '.......o......o.' },
-    ],
-    back: [
-      { clap: '....x.......x...' },
-      { clap: '....x.......x...' },
-      { clap: '............x...' },
-      { clap: '....x.......x..o' },
-      { rim: '....x.......x...' },
-    ],
-    kicks: ['kround', 'kwood', 'kround'],
-    hats: HATS, hands: ['cwide', 'c909d', 'snapH'], shakers: ['shkH', 'shkS'], pieces: CLUB,
-  },
-};
-// The bars are the genre's as much as the style's: a genre waiting its turn (see
-// production.js) plays the style as it always has.
-const KIT_FOR = { 'MELODIC TECHNO techno': 'melodic' };
+// (The bars and sounds are in kits.js.)
+// A kit set by hand in no genre is dealt one too; a genre with no production of its own (see
+// production.js) would play the style as written.
 const isBuilt = s => s in BUILT && (state.language === 'ANY' || !!producedAs(state.language));
 let built = null, builtFor = '';
 function buildKit(s) {
   const key = `${s}|${baseSeed()}|${state.language}`;
   if (key === builtFor) return built;
-  const kit = BUILT[KIT_FOR[`${state.language} ${s}`] ?? s], r = seeded(hashSeed(baseSeed(), 'kit', s));
-  const one = list => (list ? list[Math.floor(r() * list.length)] : {});
+  const kit = { ...BUILT[KIT_FOR[`${state.language} ${s}`] ?? s], ...SOUNDS[state.language] }, r = seeded(hashSeed(baseSeed(), 'kit', s));
+  const one = list => (list ? list[Math.floor(r() * list.length)] : null);
   const own = STYLES[s].tracks, beat4 = KICKS.find(k => own[k]);
   const tracks = { ...one(kit.back) };
-  const add = part => { for (const [k, line] of Object.entries(part)) tracks[k] ??= line; };
+  const add = part => { for (const [k, line] of Object.entries(part ?? {})) tracks[k] ??= line; };
   add(one(kit.time));
-  const pieces = { clave: 'clave', ...kit.pieces, ...one(kit.hats), clap: one(kit.hands) };
+  const pieces = { clave: 'clave', ...STYLES[s].pieces, ...kit.pieces, ...one(kit.hats) };
+  const sound = (track, list) => { const p = one(list); if (p) pieces[track] = p; };
+  sound('clap', kit.hands);
   add(one(kit.between));
   add(one(kit.over));
-  const kick = one(kit.kicks);
-  if (kick) pieces[beat4] = kick;
-  pieces.shaker = one(kit.shakers);
-  built = { ...STYLES[s], pieces, top: kit.top, tone: 2 ** (r() * 0.36 - 0.18), tracks: { [beat4]: kit.kick ? one(kit.kick) : own[beat4], ...tracks } };
+  if (beat4) sound(beat4, kit.kicks);
+  sound('shaker', kit.shakers);
+  const tone = 2 ** (r() * 0.36 - 0.18);
+  const kick = beat4 && { [beat4]: one(kit.kick) ?? own[beat4] };
+  sound('snare', kit.snares);
+  built = { ...STYLES[s], pieces, top: kit.top, tone, tracks: { ...kick, ...tracks } };
   builtFor = key;
   return built;
 }

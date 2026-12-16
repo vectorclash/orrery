@@ -348,7 +348,7 @@ const DEEP_FIGURES = {
 };
 const DEEP_FOR = { 'DEEP HOUSE': 'held', 'AFRO HOUSE': 'afro', AMAPIANO: 'afro', AFROBEATS: 'afro', REGGAETON: 'afro',
   'UK GARAGE': 'garage', 'TRIP-HOP': 'lofi', 'LO-FI': 'lofi', PHONK: 'lofi', TRAP: 'lofi', REGGAE: 'reggae',
-  HOUSE: 'house', EDM: 'house', 'NU-DISCO': 'house', TRANCE: 'house', TECHNO: 'held', 'MELODIC TECHNO': 'held' };
+  HOUSE: 'house', EDM: 'house', 'NU-DISCO': 'house', TRANCE: 'house', TECHNO: 'held', 'MELODIC TECHNO': 'held', 'FUTURE BASS': 'held', 'LIQUID DNB': 'held', JUNGLE: 'held' };
 const deepFiguresFor = language => DEEP_FIGURES[DEEP_FOR[language] ?? 'deep'];
 let deepFigure = DEEP_FIGURES.deep[0];
 let deepFor = null;
@@ -368,6 +368,11 @@ const PATTERNS_808 = [
   'R-------R-R---O-',
   'R------R--R-----',
   'R---------O--R--',
+  'R-----R-------R-',
+  'R--R------R---F-',
+  'R---------------',
+  'R-----R---7---R-',
+  'R.....R-..R-....',
 ];
 // Reese (drum & bass): long notes, two bars of movement at most.
 const REESE_PATTERNS = [
@@ -515,8 +520,10 @@ function deepRoot(degree) {
   const up = state.octaveShift > 0 ? 12 : 0; // no room for an octave down
   return fold(harmony.degreeNear(degree, DEEP_HOME + up), DEEP_LO + up, DEEP_LO + 11 + up);
 }
-// The log drum is amapiano's sub as much as its tune, and lives there too.
-const isLow  = () => style === 'deep' || style === 'log';
+// The log drum is amapiano's sub as much as its tune, and lives there too; so do the 808
+// and the reese.
+const LOW_STYLES = new Set(['deep', 'log', '808', 'reese']);
+const isLow  = () => LOW_STYLES.has(style);
 const rootOf = degree => (isLow() ? deepRoot(degree) : bassRoot(degree, prev, LO, HI));
 function root(seg)     { return rootOf(seg.degree); }
 function nextRoot(seg) { return rootOf(seg.next); }
@@ -877,7 +884,7 @@ function bass808(t, midi, dur, fromMidi) {
   // Hyperpop's 808 is clipped flat, a buzzing square of a bass you hear on a phone.
   const hyper = state.language === 'HYPERPOP';
   const drive = shaper(hyper ? 6 : 1.8);
-  const peak = hyper ? HYPER_808 : 0.128; // level-matched to the other bass styles
+  const peak = (hyper ? HYPER_808 : 0.128) * (production()?.bass ?? 1); // level-matched to the other bass styles
   const env = gain(0);
   env.gain.setValueAtTime(0, t);
   env.gain.linearRampToValueAtTime(peak, t + 0.004);
@@ -902,7 +909,7 @@ function reeseBass(t, midi, dur) {
   const lp = filter('lowpass', base, 3);
   lfo(rand(0.15, 0.4), base * 0.45, t, end, 0, 0.1).connect(lp.frequency);
   const sub = osc('sine', hz, t, end), subG = gain(0.9);
-  const peak = 0.075; // level-matched to the other bass styles
+  const peak = 0.075 * (production()?.bass ?? 1); // level-matched to the other bass styles
   const env = gain(0);
   env.gain.setValueAtTime(0, t);
   env.gain.linearRampToValueAtTime(peak, t + 0.01);

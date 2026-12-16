@@ -18,6 +18,7 @@ import { baseSeed, seeded, hashSeed } from '../random.js';
 //   turn    -- the slow filter over everything but the drums and bass, through a phrase of
 //              `bars`: closed `open` at its start, `shut` at its darkest (see sweep.js),
 //              `at` of the way through
+//   bass    -- how far up the basses that carry a record sit: the 808 and the reese
 //   wash    -- the level of a bed of air under the chords, heard through that filter
 // A list is a choice: each song or loop draws one, by its seed, and keeps it. A null in
 // one is a song without.
@@ -96,6 +97,119 @@ const PRODUCTION = {
     turn: [null, null, dawn(16, 0, 0.4)],
     wash: [0, 0.01, 0.016],
   },
+
+  // ─── Laid back ──────────────────────────────────────────────────────────────
+  // No pump to speak of: the room between the parts does the breathing.
+  'LO-FI': {
+    most: { bed: 1, motion: 2, lead: 1, air: 1 },
+    beds: 0.45, lowCut: 1.4, music: 0.95,
+    turn: [null, null, there(8, 0.25, 0.5)],
+    wash: [0.006, 0.01, 0.014],
+  },
+  'TRIP-HOP': {
+    most: { bed: 1, motion: 1, lead: 1, air: 1 },
+    beds: 0.45, lowCut: 1.5, music: 0.8,
+    echo: { rhodes: 0.35, stab: 0.5 },
+    turn: [null, there(8, 0.15, 0.5), fade(16, 0.12, 0.55)],
+    wash: [0, 0.008, 0.014],
+  },
+  // Trap: the 808, the hats, and one bell between them.
+  TRAP: {
+    most: { bed: 1, motion: 1, lead: 1, air: 1 },
+    beds: 0.6, lowCut: 1.6, music: 1, bass: 0.9,
+    turn: [null, null, there(8, 0.1, 0.5)],
+  },
+  PHONK: {
+    most: { bed: 1, motion: 1, lead: 1, air: 1 },
+    beds: 0.5, lowCut: 1.5, music: 0.95, bass: 0.95,
+  },
+  SOUL: { beds: 0.65, lowCut: 1.2 },
+  REGGAETON: {
+    most: { bed: 1, motion: 2, lead: 1, air: 1 },
+    beds: 0.5, lowCut: 1.5, bass: 0.95,
+    echo: { stab: 0.4 },
+  },
+  AFROBEATS: {
+    most: { bed: 1, motion: 2, lead: 1, air: 1 },
+    beds: 0.5, lowCut: 1.5, music: 0.9,
+    echo: { stab: 0.4, rhodes: 0.25 },
+  },
+  VAPORWAVE: { beds: 0.6, lowCut: 1.4, wash: [0, 0.008] },
+
+  // ─── Big and electronic ─────────────────────────────────────────────────────
+  EDM: {
+    most: { bed: 1, motion: 2, lead: 1, air: 1 },
+    beds: 0.7, lowCut: 1.6, music: 0.9,
+    breathe: { hold: 0.06, back: 0.22 },
+    wash: [0, 0.01, 0.016],
+  },
+  'FUTURE BASS': {
+    most: { bed: 1, motion: 2, lead: 1, air: 1 },
+    beds: 0.85, lowCut: 1.6, music: 0.9,
+    breathe: { hold: 0.04, back: 0.22 },
+    wash: [0, 0.012],
+  },
+  // Synthwave: the machine's room is the sound; the pads only fill it.
+  SYNTHWAVE: {
+    most: { bed: 1, motion: 2, lead: 1, air: 1 },
+    beds: 0.5, lowCut: 1.5, music: 0.85,
+    breathe: { hold: 0.02, back: 0.2 },
+    turn: [null, null, null, dawn(16, 0.02, 0.4)],
+  },
+  DUBSTEP: {
+    most: { bed: 1, motion: 1, lead: 1, air: 1 },
+    beds: 0.4, lowCut: 1.6, music: 0.75,
+    echo: { stab: 0.7 },
+  },
+  // Liquid: the break and the sub up front, the chords rolling past behind.
+  'LIQUID DNB': {
+    most: { bed: 1, motion: 1, lead: 1, air: 1 },
+    beds: 0.5, lowCut: 1.6, music: 0.85, bass: 1.2,
+    echo: { rhodes: 0.35 },
+    turn: [null, there(16, 0.1, 0.5), dawn(32, 0.08, 0.55)],
+    wash: [0, 0.01, 0.016],
+  },
+  JUNGLE: {
+    most: { bed: 1, motion: 1, lead: 1, air: 1 },
+    beds: 0.45, lowCut: 1.6, music: 0.8, bass: 1.2,
+    echo: { stab: 0.75 },
+    turn: [null, there(16, 0.12, 0.55)],
+  },
+  HARDSTYLE: {
+    most: { bed: 1, motion: 2, lead: 1, air: 1 },
+    beds: 0.75, lowCut: 1.7, music: 0.9,
+    breathe: { hold: 0.06, back: 0.2 },
+  },
+  HYPERPOP: { most: { bed: 1, motion: 2, lead: 1, air: 2 }, beds: 0.7, lowCut: 1.5 },
+  CHIPTUNE: { beds: 0.7, lowCut: 1.4 },
+  ELEC: {
+    most: { bed: 1, motion: 2, lead: 1, air: 1 },
+    beds: 0.6, lowCut: 1.5, music: 0.9,
+    turn: [null, null, there(16, 0.05, 0.5), fade(8, 0.05, 0.45)],
+  },
+
+  // ─── Bands and acoustic ─────────────────────────────────────────────────────
+  // Players in a room. Nothing pumps and nothing is filtered: what they get is their own
+  // drummer (see kits.js), the chords a step back and the low notes left to the bass.
+  'NEW WAVE':   { beds: 0.5, lowCut: 1.4 },
+  ROCK:         { beds: 0.7, lowCut: 1.2 },
+  'POP-PUNK':   { beds: 0.7, lowCut: 1.2 },
+  FUNK:         { beds: 0.6, lowCut: 1.25 },
+  JAZZ:         { beds: 0.7, lowCut: 1.1 },
+  BLUES:        { beds: 0.65, lowCut: 1.15 },
+  'BOSSA NOVA': { beds: 0.6, lowCut: 1.15 },
+  REGGAE:       { beds: 0.65, lowCut: 1.4, echo: { stab: 0.7 } },
+  'CITY POP':   { beds: 0.6, lowCut: 1.3 },
+  GOSPEL:       { beds: 0.6, lowCut: 1.2 },
+  FOLK:         { beds: 0.7, lowCut: 1.1 },
+  ORCH:         { lowCut: 1 },
+  EPIC:         { beds: 0.85, lowCut: 1.1 },
+  // The quiet ones have no drums to make room for, most of the time: they're all bed.
+  AMBIENT:      { lowCut: 1 },
+  DARK:         { lowCut: 1 },
+  DREAM:        { beds: 0.8, lowCut: 1.2 },
+  RAGA:         { beds: 0.8, lowCut: 1 },
+  ZEN:          { lowCut: 1 },
 };
 
 export const producedAs = language => PRODUCTION[language] ?? null;
