@@ -262,7 +262,7 @@ const LANGUAGES = {
   'BLUES': {
     idioms: { blues: 6, vamp: 1 }, colours: { 7: 3, '': 1 }, pace: 'even', same: 0.6, pedal: 0, inv: 0,
     hook: { kinds: { topline: 3, riff: 1 }, riff: ['line3', 'bop2', 'hit'], topline: [...BOP, 'line3', 'line4'], range: [5, 12], off: 0.35 },
-    voices: ['brass', 'melody', 'clavinet'],
+    voices: ['leadgtr', 'melody', 'brass', 'clavinet'],
   },
   'FOLK': {
     idioms: { cadence: 4, axis: 3, vamp: 1 }, colours: { '': 5, add9: 1, sus4r: 1 }, pace: 'even', same: 0.4, pedal: 0.1, inv: 0.4,

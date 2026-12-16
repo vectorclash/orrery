@@ -364,6 +364,7 @@ export function updateLowCuts(on) {
     if (bus.lowCut) bus.lowCut.frequency.setTargetAtTime(lowCutFor(name), now, 0.1);
     if (p !== before) bus.dry.gain.setTargetAtTime(levelFor(name), now, 0.1);
   }
+  if (p !== before && session) session.bite.gain.setTargetAtTime(p?.bite ?? 0, now, 0.1);
 }
 
 let voiceBuses = new Map();
@@ -467,7 +468,12 @@ export function beginSession() {
   // It reaches the dry bus through the gate, then the filter sweep (see sweepStage).
   const pumped = ctx.createGain();
   const gate = ctx.createGain();
-  pumped.connect(gate);
+  // What a genre's records have more of around 3 kHz, where a singer would be and a tune
+  // is heard from (`bite`, see production.js). Flat at 0.
+  const bite = ctx.createBiquadFilter();
+  bite.type = 'peaking'; bite.frequency.value = 2800; bite.Q.value = 0.55;
+  bite.gain.value = production()?.bite ?? 0;
+  pumped.connect(bite); bite.connect(gate);
   const sweeps = [sweepStage(ctx, gate, dry)];
   // The same for a bass the slow filter leaves alone: pumped and gated, not swept.
   const low = ctx.createGain(), lowGate = ctx.createGain();
@@ -507,7 +513,7 @@ export function beginSession() {
   const echoToVerb = ctx.createGain(); echoToVerb.gain.value = 0.25;
   echoOut.connect(echoToVerb); echoToVerb.connect(reverbSend);
 
-  session = { roomBus, hallBus, outputs: [dry, pumped, gate, low, lowGate, echoOut, echoes], echo: [left, right], spaces: [] };
+  session = { roomBus, hallBus, bite, outputs: [dry, pumped, bite, gate, low, lowGate, echoOut, echoes], echo: [left, right], spaces: [] };
   session.space = makeSpace(ROOMS[state.room] ? state.room : 'room');
   session.space.open(0);
   session.spaces.push(session.space);

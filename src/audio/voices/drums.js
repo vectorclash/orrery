@@ -879,6 +879,7 @@ const KIT = {
 //   bpm     — tempo range the style suits (Infinite mode picks by tempo)
 //   acoustic — a drummer's kit, not a machine's (see ACOUSTIC)
 //   pieces  — what plays a track in this style instead of its own piece
+const CRACKS = new Set(['snare', 'gsnare', 'csnare', 'clap', 'rim', 'brush']); // what answers the kick
 const BRIGHT = new Set(['hat', 'ohat', 'ride', 'shaker', 'crash', 'swish', 'sweep', 'chick', 'tamb', 'chat', 'cohat']);
 const VEL = { X: 1.15, x: 1, o: 0.62, g: 0.35, f: 0.15 };
 const SYNTH_FILLS = { gsnare: 2, gtom: 2, simmons: 1 };
@@ -1182,7 +1183,7 @@ function buildKit(s) {
   const tone = 2 ** (r() * 0.36 - 0.18);
   const kick = beat4 && { [beat4]: one(kit.kick) ?? own[beat4] };
   sound('snare', kit.snares);
-  built = { ...STYLES[s], pieces, top: kit.top, tone, tracks: { ...kick, ...tracks } };
+  built = { ...STYLES[s], pieces, top: kit.top, thump: kit.thump, crack: kit.crack, tone, tracks: { ...kick, ...tracks } };
   builtFor = key;
   return built;
 }
@@ -1546,7 +1547,7 @@ function play(t, b) {
     if (off !== undefined) v *= CROSS_LEVEL;
     if (track !== 'crash' && sec) v *= PART_LEVEL[part];
     const [fn, level] = KIT[p.pieces?.[track] || (p.acoustic && ACOUSTIC[track]) || STRUCK[track] || track];
-    const scale = !BRIGHT.has(track) ? density : track === 'crash' ? bright : bright * (p.top ?? 1);
+    const scale = !BRIGHT.has(track) ? density * ((KICKS.includes(track) ? p.thump : CRACKS.has(track) ? p.crack : 1) ?? 1) : track === 'crash' ? bright : bright * (p.top ?? 1);
     // A tuplet's hit falls between the grid's steps, at its own time, unswung.
     let at = off ? t + off * beat() : st;
     // A layer's hits draw (their feel, the sounds' own variation) from a stream of

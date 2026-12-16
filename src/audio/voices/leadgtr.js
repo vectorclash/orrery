@@ -19,18 +19,21 @@ import { rig } from '../amp.js';
 const phraser = createPhraser({ name: 'leadgtr', base: () => register(62, 28, 79), lead: true });
 const LEVEL = 0.6; // into the amp
 const RIG = { gain: 30, tight: 140, mids: 1, level: 0.035 }; // level-matched (K-weighted) to the synth lead
+// The blues: a small valve amp just breaking up, so a note picked hard bites and a soft
+// one is nearly clean.
+const VALVE = { gain: 2.2, tight: 90, mids: 4, level: 0.042 };
 
 let last = null; // the note still sounding: its envelope and when it ends
 
 const sends = new WeakMap();
 function out() {
-  const r = rig('leadgtr', RIG);
-  if (!sends.has(audio.dry)) {
+  const blues = state.language === 'BLUES', r = blues ? rig('leadgtr:valve', VALVE) : rig('leadgtr', RIG);
+  if (!sends.has(r.output)) {
     const echo = gain(0.3), verb = gain(0);
     r.output.connect(echo); r.output.connect(verb);
-    sends.set(audio.dry, { echo, verb });
+    sends.set(r.output, { echo, verb });
   }
-  const s = sends.get(audio.dry);
+  const s = sends.get(r.output);
   // Asked for every note: a voice let go gets fresh ways into the mix.
   r.output.connect(getVoiceBus('leadgtr').dry);
   s.echo.connect(voiceIn(audio.echoSend));
@@ -45,7 +48,7 @@ function play(t, b) {
   const dur = ev.dur * beat();
   const ring = dur + 0.08;
   logNote('leadgtr', t, ev.midi, dur, ev.vel);
-  const r = out();
+  const r = out(), blues = state.language === 'BLUES'; // the neck pickup, rounder
 
   if (last && t < last.until) {
     last.env.gain.cancelScheduledValues(t);
@@ -54,7 +57,7 @@ function play(t, b) {
   // A bend, from below, on a long note: a whole step most often.
   const bend = dur > 0.35 && random() < 0.4 ? pick([200, 200, 100]) : 0;
   const src = playBuffer(pluckBuffer(ev.midi - bend / 100, {
-    t60: 3.5, bright: rand(0.72, 0.85), pick: rand(0.1, 0.16), stretch: 0.4, length: ring + 0.1, pickup: 0.14,
+    t60: 3.5, bright: rand(0.72, 0.85) - (blues ? 0.2 : 0), pick: rand(0.1, 0.16), stretch: 0.4, length: ring + 0.1, pickup: blues ? 0.24 : 0.14,
   }), t, t + ring + 0.1);
   if (bend) {
     src.detune.setValueAtTime(0, t);

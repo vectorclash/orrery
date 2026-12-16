@@ -19,6 +19,8 @@ import { baseSeed, seeded, hashSeed } from '../random.js';
 //              `bars`: closed `open` at its start, `shut` at its darkest (see sweep.js),
 //              `at` of the way through
 //   bass    -- how far up the basses that carry a record sit: the 808 and the reese
+//   bite    -- dB of lift round 3 kHz for everything but the drums: the records with singers
+//              and guitars have more there than a synth does
 //   wash    -- the level of a bed of air under the chords, heard through that filter
 // A list is a choice: each song or loop draws one, by its seed, and keeps it. A null in
 // one is a song without.
@@ -29,6 +31,7 @@ const dawn  = (bars, open, shut) => ({ bars, open, shut, at: 0.3 });  // dark ea
 
 const PRODUCTION = {
   'DEEP HOUSE': {
+    bite: 2.5,
     most: { bed: 1, motion: 2, lead: 1, air: 1 },
     beds: 0.42, lowCut: 1.7,
     echo: { stab: 0.7, rhodes: 0.5 },
@@ -38,6 +41,7 @@ const PRODUCTION = {
   },
   // House: brighter and drier, the chords up front; half of it never touches a filter.
   HOUSE: {
+    bite: 3,
     most: { bed: 1, motion: 2, lead: 1, air: 1 },
     beds: 0.45, lowCut: 1.5, music: 0.9,
     breathe: { hold: 0.04, back: 0.2 },
@@ -55,6 +59,7 @@ const PRODUCTION = {
   },
   // Amapiano: no pump and no filter. Space, and the log drum in it.
   AMAPIANO: {
+    bite: 3.5,
     most: { bed: 1, motion: 2, lead: 1, air: 1 },
     beds: 0.45, lowCut: 1.6, music: 0.85,
     echo: { rhodes: 0.25 },
@@ -67,6 +72,7 @@ const PRODUCTION = {
   },
   // UK garage: dry and quick, holes between the chords for the skips to be heard in.
   'UK GARAGE': {
+    bite: 4.5,
     most: { bed: 1, motion: 1, lead: 1, air: 1 },
     beds: 0.42, lowCut: 1.6, music: 1,
     echo: { stab: 0.5, rhodes: 0.35 },
@@ -104,22 +110,24 @@ const PRODUCTION = {
     most: { bed: 1, motion: 2, lead: 1, air: 1 },
     beds: 0.45, lowCut: 1.4, music: 0.95,
     turn: [null, null, there(8, 0.25, 0.5)],
-    wash: [0.006, 0.01, 0.014],
+    wash: [0, 0.004, 0.008],
   },
   'TRIP-HOP': {
     most: { bed: 1, motion: 1, lead: 1, air: 1 },
-    beds: 0.45, lowCut: 1.5, music: 0.8,
+    beds: 0.45, lowCut: 1.5, music: 0.7,
     echo: { rhodes: 0.35, stab: 0.5 },
     turn: [null, there(8, 0.15, 0.5), fade(16, 0.12, 0.55)],
     wash: [0, 0.008, 0.014],
   },
   // Trap: the 808, the hats, and one bell between them.
   TRAP: {
+    bite: 3,
     most: { bed: 1, motion: 1, lead: 1, air: 1 },
     beds: 0.6, lowCut: 1.6, music: 1, bass: 0.9,
     turn: [null, null, there(8, 0.1, 0.5)],
   },
   PHONK: {
+    bite: 3,
     most: { bed: 1, motion: 1, lead: 1, air: 1 },
     beds: 0.5, lowCut: 1.5, music: 0.95, bass: 0.95,
     breathe: { hold: 0.03, back: 0.2 },
@@ -131,39 +139,45 @@ const PRODUCTION = {
     echo: { stab: 0.4 },
   },
   AFROBEATS: {
+    bite: 3,
     most: { bed: 1, motion: 2, lead: 1, air: 1 },
     beds: 0.5, lowCut: 1.5, music: 0.9,
     echo: { stab: 0.4, rhodes: 0.25 },
   },
-  VAPORWAVE: { beds: 0.6, lowCut: 1.4, wash: [0, 0.008] },
+  VAPORWAVE: { bite: 3.5, beds: 0.5, lowCut: 1.6, wash: [0, 0.008] },
 
   // ─── Big and electronic ─────────────────────────────────────────────────────
   EDM: {
+    bite: 3.5,
     most: { bed: 1, motion: 2, lead: 1, air: 1 },
     beds: 0.7, lowCut: 1.6, music: 0.9,
     breathe: { hold: 0.06, back: 0.22 },
     wash: [0, 0.01, 0.016],
   },
   'FUTURE BASS': {
+    bite: 3.5,
     most: { bed: 1, motion: 2, lead: 1, air: 1 },
-    beds: 0.85, lowCut: 1.6, music: 0.9,
+    beds: 1, lowCut: 2, music: 1.05,
     breathe: { hold: 0.04, back: 0.22 },
     wash: [0, 0.012],
   },
   // Synthwave: the machine's room is the sound; the pads only fill it.
   SYNTHWAVE: {
+    bite: 3.5,
     most: { bed: 1, motion: 2, lead: 1, air: 1 },
-    beds: 0.5, lowCut: 1.5, music: 0.85,
+    beds: 0.42, lowCut: 1.9, music: 0.95,
     breathe: { hold: 0.02, back: 0.2 },
     turn: [null, null, null, dawn(16, 0.02, 0.4)],
   },
   DUBSTEP: {
+    bite: 3,
     most: { bed: 1, motion: 1, lead: 1, air: 1 },
     beds: 0.4, lowCut: 1.6, music: 0.75,
     echo: { stab: 0.7 },
   },
   // Liquid: the break and the sub up front, the chords rolling past behind.
   'LIQUID DNB': {
+    bite: 4.5,
     most: { bed: 1, motion: 1, lead: 1, air: 1 },
     beds: 0.5, lowCut: 1.6, music: 0.85, bass: 1.2,
     echo: { rhodes: 0.35 },
@@ -171,6 +185,7 @@ const PRODUCTION = {
     wash: [0, 0.01, 0.016],
   },
   JUNGLE: {
+    bite: 4,
     most: { bed: 1, motion: 1, lead: 1, air: 1 },
     beds: 0.45, lowCut: 1.6, music: 0.8, bass: 1.2,
     echo: { stab: 0.75 },
@@ -183,6 +198,7 @@ const PRODUCTION = {
   },
   // Hyperpop: loud and bright, and full of holes: the gaps are what make it jump.
   HYPERPOP: {
+    bite: 4.5,
     most: { bed: 1, motion: 1, lead: 1, air: 1 },
     beds: 0.65, lowCut: 2, music: 1.1,
     breathe: { hold: 0.04, back: 0.22 },
@@ -197,24 +213,24 @@ const PRODUCTION = {
   // ─── Bands and acoustic ─────────────────────────────────────────────────────
   // Players in a room. Nothing pumps and nothing is filtered: what they get is their own
   // drummer (see kits.js), the chords a step back and the low notes left to the bass.
-  'NEW WAVE':   { beds: 0.5, lowCut: 1.4 },
+  'NEW WAVE':   { bite: 3, beds: 0.5, lowCut: 1.4 },
   ROCK:         { beds: 0.7, lowCut: 1.2 },
-  'POP-PUNK':   { beds: 0.7, lowCut: 1.2 },
+  'POP-PUNK':   { bite: 2.5, beds: 0.7, lowCut: 1.2 },
   FUNK:         { beds: 0.6, lowCut: 1.25 },
   JAZZ:         { beds: 0.7, lowCut: 1.1 },
-  BLUES:        { beds: 0.65, lowCut: 1.15 },
+  BLUES:        { bite: 2.5, beds: 0.65, lowCut: 1.15 },
   'BOSSA NOVA': { beds: 0.6, lowCut: 1.15 },
   REGGAE:       { beds: 0.65, lowCut: 1.4, echo: { stab: 0.7 } },
   'CITY POP':   { beds: 0.5, lowCut: 1.05 },
-  GOSPEL:       { beds: 0.6, lowCut: 1.2 },
+  GOSPEL:       { bite: 2.5, beds: 0.6, lowCut: 1.2 },
   FOLK:         { beds: 0.7, lowCut: 1.1 },
   ORCH:         { lowCut: 1 },
   EPIC:         { beds: 0.85, lowCut: 1.1 },
   // The quiet ones have no drums to make room for, most of the time: they're all bed.
   AMBIENT:      { lowCut: 1 },
   DARK:         { lowCut: 1 },
-  DREAM:        { beds: 0.8, lowCut: 1.2 },
-  RAGA:         { beds: 0.8, lowCut: 1 },
+  DREAM:        { beds: 0.8, lowCut: 1.2, wash: [0.008, 0.014, 0.02] },
+  RAGA:         { beds: 0.55, lowCut: 1 },
   ZEN:          { lowCut: 1 },
 };
 
