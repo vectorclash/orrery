@@ -114,7 +114,7 @@ export const GENRES = [
   { name:'DUBSTEP', electronic:true, scaleIdx:0, tempo:140, density:0.70, brightness:0.50, spaciousness:0.50, harmony:0.90, chord:8, room:'hall',
     bpm:[136,144], scales:[0,2],
     kit:{ drums:['dubstep'], bass:['wobble'], cores:[['pad','strings','choir','texture']], extra:['monolead','vox','bell','glass','sawpluck','stab','piano'], extras:[1,2] } },
-  { name:'PHONK', electronic:true, scaleIdx:2, tempo:124, density:0.75, brightness:0.45, spaciousness:0.35, harmony:0.90, chord:8, room:'studio',
+  { name:'PHONK', electronic:true, scaleIdx:2, tempo:124, density:0.75, brightness:0.58, spaciousness:0.35, harmony:0.90, chord:8, room:'studio', pump:0.80,
     bpm:[112,134], scales:[2,0,3],
     kit:{ drums:['phonk'], bass:['808'], cores:[['cowbell']], extra:['choir','pad','vox','bell','texture','organ'], extras:[1,2] } },
   { name:'HARDSTYLE', electronic:true, scaleIdx:0, tempo:150, density:0.85, brightness:0.75, spaciousness:0.50, harmony:0.90, chord:4, room:'hall', pump:0.60,
@@ -156,7 +156,7 @@ export const GENRES = [
     kit:{ drums:['punk','punk','four_four'], bass:['plucked'], cores:[['rockgtr'],['leadgtr','leadgtr','melody']], extra:['piano','strings','chip','synthbrass','glass'], extras:[0,1] } },
   // Everything bright and too much: supersaws, chip sounds, a pitched-up vocal, a
   // clipped 808, the trap kit at double speed.
-  { name:'HYPERPOP', electronic:true, scaleIdx:7, tempo:150, density:0.85, brightness:0.90, spaciousness:0.50, harmony:0.85, chord:4, room:'hall', pump:0.35,
+  { name:'HYPERPOP', electronic:true, scaleIdx:7, tempo:150, density:0.85, brightness:0.90, spaciousness:0.50, harmony:0.85, chord:4, room:'hall', pump:0.85,
     bpm:[130,170], scales:[7,5,0],
     kit:{ drums:['trap','drill','big_room','chip'], bass:['808','808','fm'], cores:[['supersaw','chip'],['vox','vox','sawpluck']], extra:['chiparp','glass','bell','rockgtr','piano','fmlead'], extras:[1,2] } },
   // City pop slowed down off a worn tape (see tapeFor): the FM piano and pads, a

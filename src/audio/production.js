@@ -122,6 +122,7 @@ const PRODUCTION = {
   PHONK: {
     most: { bed: 1, motion: 1, lead: 1, air: 1 },
     beds: 0.5, lowCut: 1.5, music: 0.95, bass: 0.95,
+    breathe: { hold: 0.03, back: 0.2 },
   },
   SOUL: { beds: 0.65, lowCut: 1.2 },
   REGGAETON: {
@@ -180,7 +181,12 @@ const PRODUCTION = {
     beds: 0.75, lowCut: 1.7, music: 0.9,
     breathe: { hold: 0.06, back: 0.2 },
   },
-  HYPERPOP: { most: { bed: 1, motion: 2, lead: 1, air: 2 }, beds: 0.7, lowCut: 1.5 },
+  // Hyperpop: loud and bright, and full of holes: the gaps are what make it jump.
+  HYPERPOP: {
+    most: { bed: 1, motion: 1, lead: 1, air: 1 },
+    beds: 0.65, lowCut: 2, music: 1.1,
+    breathe: { hold: 0.04, back: 0.22 },
+  },
   CHIPTUNE: { beds: 0.7, lowCut: 1.4 },
   ELEC: {
     most: { bed: 1, motion: 2, lead: 1, air: 1 },
@@ -199,7 +205,7 @@ const PRODUCTION = {
   BLUES:        { beds: 0.65, lowCut: 1.15 },
   'BOSSA NOVA': { beds: 0.6, lowCut: 1.15 },
   REGGAE:       { beds: 0.65, lowCut: 1.4, echo: { stab: 0.7 } },
-  'CITY POP':   { beds: 0.6, lowCut: 1.3 },
+  'CITY POP':   { beds: 0.5, lowCut: 1.05 },
   GOSPEL:       { beds: 0.6, lowCut: 1.2 },
   FOLK:         { beds: 0.7, lowCut: 1.1 },
   ORCH:         { lowCut: 1 },

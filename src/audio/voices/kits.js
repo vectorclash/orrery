@@ -1073,6 +1073,9 @@ export const SOUNDS = {
   AFROBEATS: { top: 1.35 },
   JUNGLE: { top: 0.75 },
   CHIPTUNE: { top: 1.5 },
+  PHONK: { top: 1.25 },
+  HYPERPOP: { top: 1.4 },
+  'CITY POP': { top: 0.6 },
   DREAM: { hats: [HATS[2], DRUMMER], snares: ['sn808', 'sndeep', 'sndust'], top: 0.7 },
   ELEC: { hats: HATS, kicks: ['k909h', 'ktight', 'klong', 'kwood'], snares: ['sn909', 'sn808', 'snbig', 'sntight'], hands: ['c909', 'c909d', 'cwide'] },
 };
