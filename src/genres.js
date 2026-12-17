@@ -166,8 +166,12 @@ export const GENRES = [
     kit:{ drums:['synthwave','newwave','boombap','disco'], bass:['slap','fm','synth','deep'], cores:[['epiano','epiano','rhodes'],['juno','solina','pad']], extra:['vox','fmlead','synthbrass','glass','vibraphone','strings'], extras:[1,2] } },
   // Nine home notes, the solfeggio tones (see audio/tones.js), with a binaural beat under
   // them, from a bowl ringing in an empty hall to a deep house record that begins and ends
-  // as one. No one feel or kit covers that, so it's three moods, each with its own: still,
-  // flowing (hand drums, a kalimba) and rising. Flowing is what it's written down as.
+  // as one. No one feel or kit covers that, so it's four moods, each with its own: still,
+  // flowing (hand drums, a kalimba), downtempo (a slow, soft groove: lo-fi and trip-hop's
+  // drums under the bowl) and rising. Flowing is what it's written down as. Most songs are
+  // still or flowing; one in five rises into deep house, and one in five is in between.
+  // Guests (see crossKit in main.js) come from the quiet genres, and in the two with a
+  // beat mostly from their neighbours: lo-fi and trip-hop, or the deep and afro house side.
   { name:'AURA', scaleIdx:4, tempo:84, density:0.33, brightness:0.42, spaciousness:0.85, harmony:0.82, chord:8, room:'cathedral',
     bpm:[72,94], scales:[4,5,1,0], guests:['AMBIENT','ZEN','DREAM','RAGA','FOLK','ORCH'],
     kit:{ drums:['minimal'], bass:['sub'], cores:[['kalimba','harp','kalimba'],['pad','drone','choir','juno']], extra:['bowl','bowl','flute','glass','bell','strings','sitar','mallet'], extras:[1,3] },
@@ -175,7 +179,11 @@ export const GENRES = [
       { weight:3, tempo:58, density:0.2, brightness:0.34, spaciousness:0.92, scaleIdx:5, bpm:[50,66], scales:[4,5,4,1],
         kit:{ drums:[null], bass:[null,null,'sub'], cores:[['bowl'],['drone','pad','choir','solina']], extra:['flute','harp','glass','bell','strings','texture'], extras:[1,3] } },
       { weight:3 },
-      { weight:4, tempo:118, density:0.58, brightness:0.55, spaciousness:0.68, scaleIdx:1, pump:0.7, room:'hall', bpm:[114,122], scales:[1,0,1,5],
+      { weight:2, tempo:94, density:0.44, brightness:0.38, spaciousness:0.76, scaleIdx:1, pump:0.12, room:'hall', bpm:[88,100], scales:[1,4,0,5],
+        guests:['LO-FI','TRIP-HOP','LO-FI','TRIP-HOP','ZEN','DREAM'],
+        kit:{ drums:['boombap','halftime','brushes'], bass:['deep','sub'], cores:[['rhodes','kalimba','harp'],['pad','juno','drone','choir'],['bowl']], extra:['flute','vibraphone','glass','mallet','texture','strings','sitar'], extras:[1,2] } },
+      { weight:2, tempo:118, density:0.58, brightness:0.55, spaciousness:0.68, scaleIdx:1, pump:0.7, room:'hall', bpm:[114,122], scales:[1,0,1,5],
+        guests:['DEEP HOUSE','AFRO HOUSE','MELODIC TECHNO','AMAPIANO','AMBIENT','DREAM'],
         kit:{ drums:['deep_house'], bass:['deep'], cores:[['rhodes','rhodes','stab'],['pad','juno','solina','choir'],['bowl']], extra:['kalimba','flute','vox','glass','mallet','texture'], extras:[1,2] } },
     ] },
 ];
