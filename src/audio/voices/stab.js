@@ -68,7 +68,7 @@ const GENRE_PATTERNS = {
   ],
 };
 const PATTERNS_FOR = {
-  'DEEP HOUSE': 'deep', TECHNO: 'techno', 'MELODIC TECHNO': 'techno', 'UK GARAGE': 'garage',
+  'DEEP HOUSE': 'deep', AURA: 'deep', TECHNO: 'techno', 'MELODIC TECHNO': 'techno', 'UK GARAGE': 'garage',
   'NU-DISCO': 'disco', 'AFRO HOUSE': 'afro', AMAPIANO: 'afro', AFROBEATS: 'afro',
   REGGAE: 'reggae', DUBSTEP: 'techno', 'TRIP-HOP': 'techno', JUNGLE: 'techno',
 };

@@ -13,7 +13,8 @@
 // a banner 2560×1440, under 6 MB, of which only the middle 1546×423 shows everywhere.
 
 import { SCALE_NAMES } from '../state.js';
-import { GENRES, genreOfKit } from '../genres.js';
+import { GENRES, genreOfKit, moodOf } from '../genres.js';
+import { toneOf } from '../audio/tones.js';
 
 export const LIMITS = { title: 100, description: 5000, tags: 500 };
 export const THUMB = [1280, 720];
@@ -39,6 +40,7 @@ const VOICE_NAMES = {
   piano: 'piano', epiano: 'FM electric piano', cowbell: 'cowbell lead',
   chip: 'chiptune lead', chiparp: 'chiptune arpeggio',
   rockgtr: 'distorted rhythm guitar', leadgtr: 'lead guitar', fmlead: 'FM brass lead',
+  bowl: 'singing bowl',
 };
 const BASS_NAMES = {
   sub: 'sub bass', plucked: 'plucked bass', walking: 'walking bass', synth: 'synth bass', rumble: 'rumble bass',
@@ -118,7 +120,8 @@ export function youtubeText({ p, key, name, style, sections, duration, taken = [
   const drums = p.drumStyle && p.voices.includes('drums') ? DRUMS[p.drumStyle] ?? [p.drumStyle.replace(/_/g, ' '), null] : null;
   const bass = p.bassStyle ? BASS_NAMES[p.bassStyle] ?? `${p.bassStyle} bass` : null;
   const voices = p.voices.filter(v => v !== 'drums').map(v => VOICE_NAMES[v] ?? v);
-  const genres = unique([drums?.[1], ...(STYLE_GENRES[style] ?? [])]);
+  const aura = p.state.language === 'AURA', tone = aura ? toneOf(p.state.rootMidi, p.state.scaleIdx) : null;
+  const genres = unique([aura ? 'new age' : null, drums?.[1], ...(STYLE_GENRES[style] ?? [])]);
   const genre = genres[0] ?? 'electronic';
   const keyName = key.replace(/\s+(\S.*)$/, (_, scale) => ` ${scale.toLowerCase().replace(/^(dorian|phrygian|lydian|mixolydian)/, cap)}`);
   const kind = p.song ? 'song' : 'loop';
@@ -131,7 +134,7 @@ export function youtubeText({ p, key, name, style, sections, duration, taken = [
   const make = n => {
     const fits = typed
       ? [`${typed} · ${line}${n} · Orrery`, `${typed} · ${short}${n} · Orrery`]
-      : [`${line}${n} (${keyName}, ${p.state.tempo} BPM) · Orrery`, `${line}${n} · Orrery`, `${short}${n} · Orrery`];
+      : [`${line}${n} (${keyName}, ${tone ? `${tone.hz} Hz` : `${p.state.tempo} BPM`}) · Orrery`, `${line}${n} · Orrery`, `${short}${n} · Orrery`];
     return fits.find(t => t.length <= LIMITS.title) ?? fits.at(-1).slice(0, LIMITS.title);
   };
   let title = make(''), n = 2;
@@ -142,7 +145,7 @@ export function youtubeText({ p, key, name, style, sections, duration, taken = [
   const candidates = unique([
     'orrery', typed?.toLowerCase(), ...genres, ...genres.map(g => `${g} music`),
     'generative music', 'procedural music', 'algorithmic music', 'music visualizer', 'audio visualizer',
-    'synthesizer', 'web audio', `${p.state.tempo} bpm`, keyTag, drums?.[0], bass, ...voices,
+    tone ? `${tone.hz} hz` : null, aura ? 'binaural beats' : null, aura ? 'meditation music' : null, 'synthesizer', 'web audio', `${p.state.tempo} bpm`, keyTag, drums?.[0], bass, ...voices,
     'no ai', 'instrumental', 'music video',
   ]);
   // Fitted to the limit as YouTube counts: each tag and a comma, quotes round one with a space.
@@ -505,6 +508,11 @@ const VOICE_FACTS = {
     'This chord is played sixty notes a second. Please do not try to count them.',
     'The chip arpeggio was invented because there were not enough channels. There are now, and it has refused to stop.',
   ],
+  bowl: [
+    'A singing bowl is a bowl that sings. Do not put soup in it. It will not stop singing, and you will not enjoy the soup.',
+    'The bowl is struck once and then left alone. It is the only instrument that prefers this.',
+    'A singing bowl rings for a very long time. This one has not finished yet.',
+  ],
   rockgtr: [
     'This guitar has been turned up until it broke. That is the sound it makes now.',
     'There are two of these guitars, one on each side. They have never met.',
@@ -861,7 +869,7 @@ const LEANS = [
 const STANDS_OUT = 0.5, ALSO = 0.8;
 function genreOf(p) {
   const name = p.genre ?? p.state.language;
-  return GENRES.find(g => g.name === name) ?? genreOfKit(p);
+  return moodOf(GENRES.find(g => g.name === name) ?? genreOfKit(p), { tempo: p.state.tempo });
 }
 function character(p, genre) {
   const s = p.state, g = genreOf(p), pick = rng(seedOf(p) ^ 0x7e1e);
@@ -881,7 +889,7 @@ function character(p, genre) {
 }
 // The instruments you'd notice first, most first; a bass counts when it's a
 // sound of its own (the log drum, the 808), not just the low end.
-const FEATURED = ['cowbell', 'chip', 'chiparp', 'leadgtr', 'rockgtr', 'fmlead', 'guitar', 'sitar', 'piano', 'epiano', 'kalimba', 'harp', 'flute', 'choir', 'vox', 'mallet', 'vibraphone',
+const FEATURED = ['bowl', 'cowbell', 'chip', 'chiparp', 'leadgtr', 'rockgtr', 'fmlead', 'guitar', 'sitar', 'piano', 'epiano', 'kalimba', 'harp', 'flute', 'choir', 'vox', 'mallet', 'vibraphone',
   'clavinet', 'rhodes', 'organ', 'brass', 'synthbrass', 'strings', 'supersaw', 'monolead', 'sawpluck', 'stab',
   'bell', 'pluck', 'arpeggio', 'juno', 'solina', 'glass', 'pad', 'melody', 'texture', 'drone'];
 const TITLE_NAMES = {
@@ -890,7 +898,7 @@ const TITLE_NAMES = {
   arpeggio: 'Arpeggios', juno: 'Analogue Pads', solina: 'String Machine', glass: 'Glass Harmonica', pad: 'Pads',
   melody: 'Soft Lead', texture: 'Shimmer', supersaw: 'Supersaws', drone: 'Drone',
   epiano: 'FM Piano', chip: 'Chip Lead', chiparp: 'Chip Arps',
-  rockgtr: 'Distorted Guitars', leadgtr: 'Lead Guitar', fmlead: 'FM Brass',
+  rockgtr: 'Distorted Guitars', leadgtr: 'Lead Guitar', fmlead: 'FM Brass', bowl: 'Singing Bowl',
 };
 const FEATURED_BASS = { log: 'Log Drum', '808': '808s', acid: 'Acid Bass', reese: 'Reese Bass', walking: 'Walking Bass', disco: 'Disco Bass', wobble: 'Wobble Bass', slap: 'Slap Bass', chip: 'Chip Bass', fm: 'FM Bass' };
 // A genre as a title has it: UK Garage, Drum and Bass.

@@ -12,7 +12,7 @@ import {
   junoVoice, solinaVoice, synthbrassVoice, monoleadVoice,
   stabVoice, voxVoice, sawpluckVoice, guitarVoice,
   pianoVoice, epianoVoice, cowbellVoice, chipVoice, chiparpVoice,
-  rockgtrVoice, leadgtrVoice, fmleadVoice,
+  rockgtrVoice, leadgtrVoice, fmleadVoice, bowlVoice,
   activeVoices, changeLandsAt,
   songFor, shortestFor, songOver, resumeSession, setSongFeel, rearrangeSong, setSongLevels,
   loop, setLoop, setPlanVoices, loopPosition, queueLoop, holdLoop, loopDue, nextBar,
@@ -26,7 +26,8 @@ import { hookOfWritten, hookOfLine, hookSection, transcribe } from './audio/tran
 import { alike } from './audio/alike.js';
 import { library } from './library.js';
 import { cloud } from './sync.js';
-import { GENRES, genreOfKit } from './genres.js';
+import { GENRES, genreOfKit, moodOf } from './genres.js';
+import { SOLFEGGIO, TONE_ROOTS, toneOf } from './audio/tones.js';
 import { newSeed } from './random.js';
 import { showPending, clearPending } from './pending.js';
 import { encodeConfig, decodeConfig, planFromConfig, linkForPlan, ALL_INST_KEYS } from './share.js';
@@ -101,6 +102,7 @@ const SIMPLE_VOICES = [
   { key:'rockgtr',    voice:rockgtrVoice,    label:'ROCK GUITAR' },
   { key:'leadgtr',    voice:leadgtrVoice,    label:'LEAD GUITAR' },
   { key:'fmlead',     voice:fmleadVoice,     label:'FM LEAD' },
+  { key:'bowl',       voice:bowlVoice,       label:'SINGING BOWL' },
 ];
 const voiceLabel = ({ key, label }) => label ?? key.toUpperCase();
 // A share link only carries the instruments listed in ALL_INST_KEYS, so one
@@ -389,11 +391,13 @@ function genreFeel(g, vary) {
     spaciousness: g.spaciousness, harmonyLock: g.harmony, chordBeats: g.chord, room: g.room,
     pump: g.pump ?? 0, sweep: g.sweep ?? 0, language: g.name,
   };
-  if (!vary) return feel;
+  // AURA's keys are the ones with a tone (see audio/tones.js): drawn, or the one it's in.
+  const toned = g.name === SOLFEGGIO ? ROOT_BASE_MIDI + pick(TONE_ROOTS) : null;
+  if (!vary) return toned === null || toneOf(state.rootMidi, g.scaleIdx) ? feel : { ...feel, rootMidi: toned };
   const nudge = (x, by) => round2(Math.min(0.95, Math.max(0.05, x + (Math.random() * 2 - 1) * by)));
   return {
     ...feel,
-    rootMidi:     ROOT_BASE_MIDI + Math.floor(Math.random() * 12),
+    rootMidi:     toned ?? ROOT_BASE_MIDI + Math.floor(Math.random() * 12),
     scaleIdx:     pick(g.scales),
     tempo:        between(g.bpm),
     density:      nudge(g.density, 0.1),
@@ -426,9 +430,11 @@ function rollKit(g, writes = state.composer >= 2) {
 // Most guests come from another genre's kit (electronic-weighted, like the genres),
 // some from every voice, so the ones in no kit (sitar) turn up too.
 const ALL_VOICES = SIMPLE_VOICES.map(v => v.key);
+// A genre can name the ones its guests come from: a rock guitar is no guest for AURA.
 function guestVoice(g, keys) {
-  const other = weightedGenre(g).kit;
-  const pool = Math.random() < 0.75 ? [...other.cores.flat(), ...other.extra] : ALL_VOICES;
+  const from = g.guests && pick(g.guests);
+  const other = (from ? GENRES.find(x => x.name === from) : weightedGenre(g)).kit;
+  const pool = g.guests || Math.random() < 0.75 ? [...other.cores.flat(), ...other.extra] : ALL_VOICES;
   const free = pool.filter(v => !keys.has(v));
   return free.length ? pick(free) : null;
 }
@@ -447,7 +453,7 @@ function crossKit(g, writes = state.composer >= 2) {
     keys.add(guest);
     keep.add(guest);
   }
-  if (Math.random() < 0.25) {
+  if (!g.guests && Math.random() < 0.25) {
     const bass = [...keys].find(k => k.startsWith('bass:'));
     const b = pick(weightedGenre(g).kit.bass);
     if (bass && b) { keys.delete(bass); keys.add(`bass:${b}`); }
@@ -465,8 +471,9 @@ function applyGenre(g, { vary = false, keeping = {}, guests = false } = {}) {
   // The genre it's already in, pressed again for another kit, isn't another song: that
   // keeps its composer, and so its hook.
   if (g.name !== state.language) latestComposer();
-  applyFeel({ ...genreFeel(g, vary), ...keeping });
-  setInstruments(guests ? crossKit(g) : rollKit(g));
+  const mood = moodOf(g);
+  applyFeel({ ...genreFeel(mood, vary), ...keeping });
+  setInstruments(guests ? crossKit(mood) : rollKit(mood));
   setGenreHighlight(genreButtons.get(g));
 }
 
@@ -539,7 +546,8 @@ function randomizeGenre() {
 // Inside the active genre if there is one; otherwise anything at all.
 function randomizeFeel() {
   if (activeGenre) {
-    applyFeel({ ...genreFeel(activeGenre, true), ...hookFeel() });
+    const { drumStyle } = manualPlan();
+    applyFeel({ ...genreFeel(moodOf(activeGenre, { drums: drumStyle ?? null }), true), ...hookFeel() });
   } else {
     freeFeel();
   }
@@ -581,7 +589,7 @@ function freeFeel() {
 // a coherent set either way. The feel is left alone.
 function randomizeInstruments() {
   const keep = activeGenre;
-  setInstruments(rollKit(activeGenre ?? weightedGenre()));
+  setInstruments(rollKit(moodOf(activeGenre ?? weightedGenre(), { tempo: state.tempo })));
   if (keep) setGenreHighlight(genreButtons.get(keep));
   flashSection('section-instruments');
 }
@@ -693,7 +701,7 @@ const VOICE_GROUPS = [
   ['PADS & CHORDS', ['pad','strings','choir','organ','drone','supersaw','juno','solina','synthbrass']],
   ['LEADS',         ['melody','flute','brass','sitar','vibraphone','monolead','vox','cowbell','chip','fmlead','leadgtr']],
   ['RHYTHM',        ['arpeggio','chiparp','piano','rhodes','epiano','clavinet','harp','pluck','kalimba','mallet','stab','sawpluck','guitar','rockgtr']],
-  ['AIR',           ['bell','glass','texture']],
+  ['AIR',           ['bell','bowl','glass','texture']],
 ];
 // Anything added to the instrument lists but not to a group above still shows,
 // at the end of the last group, rather than silently going missing.
@@ -1077,10 +1085,23 @@ function partName(name, style) {
 // The loop being heard (see heardLoop), from its plan: its name if you gave it one or its genre, its key, the tempo its
 // bars are fitted to, its room, which time round it is and how far through, and who
 // plays.
+// The solfeggio tone an AURA song or loop is tuned to, or the two of one that climbs:
+// '528 HZ', '396 → 417 HZ'. Null for anything else, or in a key without one.
+// `s`: its song, if it's already composed.
+const lifts = new WeakMap(); // plan → how far its song climbs
+function toneText(plan, s = null) {
+  const { language, rootMidi, scaleIdx } = plan.state;
+  if (language !== SOLFEGGIO) return null;
+  if (s || !lifts.has(plan)) lifts.set(plan, plan.song ? (s ?? songFor(plan)).sections.at(-1).shift : 0);
+  const home = toneOf(rootMidi, scaleIdx), then = lifts.get(plan) ? toneOf(rootMidi, scaleIdx, lifts.get(plan)) : null;
+  return home && `${home.hz}${then ? ` → ${then.hz}` : ''} HZ`;
+}
+const titleOfPlan = (plan, s) => [plan.genre, toneText(plan, s)].filter(Boolean).join(' · ');
+
 function updateLoopDisplay() {
   const plan = streamPlan;
   if (!plan?.loop) return;
-  showNowPlaying(...loopLines(plan, library.find(streamEntry?.link)?.name || plan.genre, loopPosition(heardTime())));
+  showNowPlaying(...loopLines(plan, library.find(streamEntry?.link)?.name || titleOfPlan(plan), loopPosition(heardTime())));
 }
 
 // A loop's lines: `title`, its key, the tempo its bars are fitted to and its room,
@@ -1140,7 +1161,7 @@ function updateSongDisplay() {
   outgoing = null;
   const p = songPosition();
   if (!p) return;
-  songLines = linesOfSong(library.find(streamEntry?.link)?.name || (streamEntry?.variation ? `${streamPlan.genre} · VARIATION` : streamPlan.genre), p);
+  songLines = linesOfSong(library.find(streamEntry?.link)?.name || titleOfPlan(streamPlan) + (streamEntry?.variation ? ' · VARIATION' : ''), p);
   showNowPlaying(...songLines);
 }
 
@@ -1161,8 +1182,8 @@ function linesOfSong(title, p) {
 // stream's. Not playing, a song says how long it is.
 function updateEditDisplay() {
   const plan = manualSong();
-  const title = library.find(ownLink())?.name || plan.genre;
   const p = manualPlaying && songPosition();
+  const title = library.find(ownLink())?.name || titleOfPlan(plan, p ? song.current : null);
   if (p) { showNowPlaying(...linesOfSong(title, p)); return; }
   if (plan.loop) { showNowPlaying(...loopLines(plan, title, manualPlaying && loopPosition(heardTime()))); return; }
   showNowPlaying(title,
@@ -1344,9 +1365,10 @@ function composeInfiniteSong() {
   const g = freshGenre();
   const kit = streamKit();
   const heard = recentHooks('songs');
+  const mood = moodOf(g);
   let plan = null, loop = '', least = Infinity;
   for (let tries = 0; tries < 8 && least > 0; tries++) {
-    const p = planFromKeys(streamFeel(g), kit(g, true), newSeed());
+    const p = planFromKeys(streamFeel(mood), kit(mood, true), newSeed());
     const held = heldBy(songFor(p)), hook = hookIn(p);
     const stale = (heard.some(h => alike(h, hook)) ? 4 : 0) + (recentLoops.includes(held) ? 2 : 0)
       + (p.state.scaleIdx === streamPlan?.state.scaleIdx ? 1 : 0);
@@ -1363,7 +1385,8 @@ function composeInfiniteSong() {
 const LOOP_LENGTHS = [8, 10, 10, 12, 15, 16, 20]; // seconds
 function composeInfiniteLoop() {
   const g = freshGenre();
-  const { song: { seed }, ...plan } = planFromKeys(streamFeel(g), streamKit()(g, true), newSeed());
+  const mood = moodOf(g);
+  const { song: { seed }, ...plan } = planFromKeys(streamFeel(mood), streamKit()(mood, true), newSeed());
   plan.loop = { seed, length: pick(LOOP_LENGTHS) };
   const heard = recentHooks('loops');
   for (let tries = 0; tries < 8 && heard.some(h => alike(h, hookIn(plan))); tries++) plan.loop.seed = newSeed();
@@ -1379,7 +1402,7 @@ const composeInfinite = () => (infiniteKind === 'songs' ? composeInfiniteSong() 
 // form, which decides what the hook is written over, and the drums decide the form: a
 // roll whose drums would change it keeps this song's, and the rest of the roll.
 function likeThis(plan, hook = plan.song.hook) {
-  const g = GENRES.find(x => x.name === plan.genre) ?? genreOfKit(plan);
+  const g = moodOf(GENRES.find(x => x.name === plan.genre) ?? genreOfKit(plan), { tempo: plan.state.tempo });
   const carrierOf = p => carriersIn(p.voices, p.state.language)[0];
   const parts = p => new Set([...p.voices, p.bassStyle, p.drumStyle]);
   const was = parts(plan);
@@ -1423,7 +1446,8 @@ const places = {        // where in each history what's playing is
 
 // A song's entry, or a loop's: its link, and what the library shows of it.
 function entryFor(plan) {
-  const about = { genre: plan.genre, root: plan.state.rootMidi, scale: plan.state.scaleIdx, at: Date.now() };
+  const tone = toneText(plan);
+  const about = { genre: plan.genre, root: plan.state.rootMidi, scale: plan.state.scaleIdx, at: Date.now(), ...(tone ? { tone } : {}) };
   if (plan.loop) {
     return { link: plan.link ?? linkForPlan(plan), kind: 'loop', ...about, tempo: +loopShape(plan).tempo.toFixed(1), seconds: plan.loop.length };
   }
@@ -1515,9 +1539,9 @@ function restartList() {
 // A loop that's the list's last fades out as its last pass ends (see infiniteTick),
 // unless something else is asked for before then.
 function fadeOutAt(t) {
-  for (const p of [audio.masterGain.gain, audio.reverbGain.gain]) {
+  for (const [p, level] of audio.faders) {
     p.cancelScheduledValues(t - 0.05);
-    p.setValueAtTime(p === audio.masterGain.gain ? 0.55 : 0.45, t - 0.05);
+    p.setValueAtTime(level, t - 0.05);
     p.linearRampToValueAtTime(0, t);
   }
 }
@@ -1959,10 +1983,11 @@ const scaleLabel = entry => `${ROOT_NAMES[entry.root - ROOT_BASE_MIDI]} ${SCALE_
 const linkTo = entry => `${location.origin}${location.pathname}#c=${entry.link}`;
 const isLoop = entry => entry.kind === 'loop';
 const what = entry => (isLoop(entry) ? 'loop' : 'song');
-// A name you gave it, or its genre.
-const titleOf = entry => entry.name || (entry.variation ? `${entry.genre} · VARIATION` : entry.genre);
+// A name you gave it, or its genre, and the tone it's tuned to if it has one.
+const genreText = entry => (entry.tone ? `${entry.genre} · ${entry.tone}` : entry.genre);
+const titleOf = entry => entry.name || (entry.variation ? `${genreText(entry)} · VARIATION` : genreText(entry));
 const lengthOf = entry => (isLoop(entry) ? `${entry.seconds}s` : clock(entry.seconds));
-const metaOf = entry => [entry.name ? entry.genre : null, scaleLabel(entry), `${entry.tempo} BPM`].filter(Boolean).join(' · ');
+const metaOf = entry => [entry.name ? genreText(entry) : null, scaleLabel(entry), `${entry.tempo} BPM`].filter(Boolean).join(' · ');
 // The kept entry for a link if there is one: it has the name.
 const freshest = entry => library.find(entry.link) ?? entry;
 
@@ -1993,7 +2018,7 @@ function entriesFor(tab) {
 
 // Every word somewhere in it: its name, genre, key, tempo or kind.
 function matches(entry, words) {
-  const text = [entry.name, entry.genre, scaleLabel(entry), `${entry.tempo} BPM`, `${Math.round(entry.tempo)}BPM`, what(entry), entry.variation ? 'variation' : '', entry.own ? 'yours' : '']
+  const text = [entry.name, genreText(entry), scaleLabel(entry), `${entry.tempo} BPM`, `${Math.round(entry.tempo)}BPM`, what(entry), entry.variation ? 'variation' : '', entry.own ? 'yours' : '']
     .join(' ').toUpperCase();
   return words.every(w => text.includes(w));
 }
@@ -2742,7 +2767,8 @@ function measureLive(plan) {
 function exportName(plan, genre) {
   const root   = ROOT_NAMES[plan.state.rootMidi - ROOT_BASE_MIDI].replace('#', 's');
   const scale  = SCALE_LABELS[plan.state.scaleIdx].toLowerCase().replace(/\s+/g, '-');
-  const prefix = genre ? genre.toLowerCase().replace(/[^a-z0-9]+/g, '-') + '_' : '';
+  const tone   = toneText(plan)?.toLowerCase().replace(' → ', '-').replace(' ', '');
+  const prefix = (genre ? genre.toLowerCase().replace(/[^a-z0-9]+/g, '-') + '_' : '') + (tone ? `${tone}_` : '');
   const kind   = plan.song ? `_song-${plan.song.seed.toString(36)}`
     : plan.loop ? `_loop-${plan.loop.seed.toString(36)}_${plan.loop.length}s` : '';
   const tempo  = plan.loop ? tempoText(loopShape(plan).tempo) : plan.state.tempo;
@@ -2752,7 +2778,7 @@ function exportName(plan, genre) {
 function muteAudio(fadeSec = 0.04) {
   if (!audio.ctx) return;
   const now = audio.ctx.currentTime;
-  [audio.masterGain.gain, audio.reverbGain.gain].forEach(p => {
+  audio.faders.forEach(([p]) => {
     p.cancelScheduledValues(now);
     p.setValueAtTime(p.value, now);
     p.linearRampToValueAtTime(0, now + fadeSec);
@@ -2762,7 +2788,7 @@ function muteAudio(fadeSec = 0.04) {
 function unmuteAudio() {
   if (!audio.ctx) return;
   const now = audio.ctx.currentTime;
-  [[audio.masterGain.gain, 0.55], [audio.reverbGain.gain, 0.45]].forEach(([p, target]) => {
+  audio.faders.forEach(([p, target]) => {
     p.cancelScheduledValues(now);
     p.setValueAtTime(p.value, now);
     p.linearRampToValueAtTime(target, now + 0.05);
@@ -2859,7 +2885,7 @@ const LEAVE_WAIT_MS = 300;
 addEventListener('pagehide', () => {
   if (!audio.ctx || audio.ctx.state === 'closed') return;
   const audible = audio.ctx.state === 'running' && audio.masterGain.gain.value > 0;
-  for (const p of [audio.masterGain.gain, audio.reverbGain.gain]) {
+  for (const [p] of audio.faders) {
     p.cancelScheduledValues(0);
     p.value = 0;
   }
@@ -3390,7 +3416,7 @@ function readyLink(entry) {
   listEnded = true;
   streamPlan = plan;
   streamEntry = entry;
-  const title = library.find(entry.link)?.name || entry.genre;
+  const title = library.find(entry.link)?.name || titleOfPlan(plan);
   if (plan.loop) showNowPlaying(...loopLines(plan, title, null));
   else {
     const s = songFor(plan);

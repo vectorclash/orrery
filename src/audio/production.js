@@ -232,18 +232,33 @@ const PRODUCTION = {
   DREAM:        { beds: 0.8, lowCut: 1.2, wash: [0.008, 0.014, 0.02] },
   RAGA:         { beds: 0.55, lowCut: 1 },
   ZEN:          { lowCut: 1 },
+  AURA:         { beds: 0.85, lowCut: 1 },
+  // AURA at a house tempo: deep house's record, with more of the beds left in it, since
+  // half the song is them.
+  'AURA RISING': {
+    bite: 1.5,
+    most: { bed: 2, motion: 2, lead: 1, air: 2 },
+    beds: 0.6, lowCut: 1.5,
+    echo: { stab: 0.7, rhodes: 0.5 },
+    breathe: { hold: 0.06, back: 0.24 },
+    turn: [there(16, 0.15, 0.55), dawn(16, 0.18, 0.55), dawn(32, 0.15, 0.6)],
+    wash: [0.01, 0.016, 0.022],
+  },
 };
 
-export const producedAs = language => PRODUCTION[language] ?? null;
+// AURA is made as two records, its slow songs and its fast ones (see its moods in genres.js).
+const RISING_TEMPO = 105;
+const recordOf = (language, tempo) => (language === 'AURA' && tempo >= RISING_TEMPO ? 'AURA RISING' : language);
+export const producedAs = (language, tempo = state.tempo) => PRODUCTION[recordOf(language, tempo)] ?? null;
 
 // The production of what's playing now, its choices drawn, or null.
 let drawn = null, drawnFor = '';
 export function production() {
-  const p = PRODUCTION[state.language];
+  const record = recordOf(state.language, state.tempo), p = PRODUCTION[record];
   if (!p) return null;
-  const key = `${state.language}|${baseSeed()}`;
+  const key = `${record}|${baseSeed()}`;
   if (key !== drawnFor) {
-    const r = seeded(hashSeed(baseSeed(), 'production', state.language));
+    const r = seeded(hashSeed(baseSeed(), 'production', record));
     drawn = Object.fromEntries(Object.entries(p).map(([k, v]) => [k, Array.isArray(v) ? v[Math.floor(r() * v.length)] : v]));
     drawnFor = key;
   }

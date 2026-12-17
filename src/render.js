@@ -94,7 +94,7 @@ const warmPasses = seconds => seconds >= 20 ? 1 : Math.max(2, 1 + Math.ceil(10 /
 async function render(plan, durationSec, sampleRate, fromBeat, onProgress, heard, keepFrom = null, seamless = false) {
   const stepped = typeof OfflineAudioContext.prototype.suspend === 'function';
   if (heard && !stepped) throw new Error('A video needs OfflineAudioContext.suspend');
-  const ctx = new OfflineAudioContext(stepped ? (heard ? 3 : 2) : 5, Math.round(durationSec * sampleRate), sampleRate);
+  const ctx = new OfflineAudioContext(stepped ? (heard ? 3 : 2) : 7, Math.round(durationSec * sampleRate), sampleRate);
   initAudio(ctx);
   applyPlan(plan);
   const opts = { skipBass: !plan.bassStyle, levelMs: plan.song?.levelMs, holdAt: keepFrom };
@@ -119,7 +119,7 @@ async function render(plan, durationSec, sampleRate, fromBeat, onProgress, heard
   // die away instead of being chopped; no new notes start inside it. Not a loop
   // pass's: its end runs on into its start.
   const fadeOutSec = seamless ? 0 : Math.min(0.4, (durationSec - (keepFrom ?? 0)) / 8);
-  if (fadeOutSec) for (const p of [audio.masterGain.gain, audio.reverbGain.gain]) {
+  if (fadeOutSec) for (const [p] of audio.faders) {
     p.setValueAtTime(p.value, durationSec - fadeOutSec);
     p.linearRampToValueAtTime(0, durationSec);
   }
@@ -304,14 +304,18 @@ async function renderAhead(ctx, times, opts, onProgress) {
 
   // Pass 1: the mix on channels 0–1, the leveller's meter signal on channel 2 —
   // mono, as the analyser hears it (a merger input down-mixes the same way) —
-  // and the width rider's two on 3 and 4.
+  // and the width rider's two on 3 and 4. The binaural beat joins after the mix, so it
+  // has 5 and 6 to itself.
   audio.masterOut.disconnect();
-  const split = ctx.createChannelSplitter(2), merge = ctx.createChannelMerger(5);
+  const split = ctx.createChannelSplitter(2), merge = ctx.createChannelMerger(7);
   audio.mix.connect(split);
   split.connect(merge, 0, 0); split.connect(merge, 1, 1);
   audio.meter.connect(merge, 0, 2);
   audio.width.mid.connect(merge, 0, 3);
   audio.width.side.connect(merge, 0, 4);
+  const ears = ctx.createChannelSplitter(2);
+  audio.earsGain.connect(ears);
+  ears.connect(merge, 0, 5); ears.connect(merge, 1, 6);
   merge.connect(ctx.destination);
   const poll = setInterval(() => onProgress(ctx.currentTime), 100);
   const mix = await ctx.startRendering().finally(() => clearInterval(poll));
@@ -324,11 +328,13 @@ async function renderAhead(ctx, times, opts, onProgress) {
   audio.level.holdsAt = holdsAt;
   if (opts.levelMs) presetLevel(opts.levelMs);
   const src = out.createBufferSource();
-  const split2 = out.createChannelSplitter(5), merge2 = out.createChannelMerger(2);
+  const split2 = out.createChannelSplitter(7), merge2 = out.createChannelMerger(2), ears2 = out.createChannelMerger(2);
   src.buffer = mix;
   src.connect(split2);
   split2.connect(merge2, 0, 0); split2.connect(merge2, 1, 1);
   merge2.connect(audio.mix);
+  split2.connect(ears2, 5, 0); split2.connect(ears2, 6, 1);
+  ears2.connect(audio.earsGain);
   src.start(0);
 
   const readings = [[mix.getChannelData(2), audio.level.data], [mix.getChannelData(3), audio.width.m], [mix.getChannelData(4), audio.width.s]];

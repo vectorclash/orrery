@@ -399,6 +399,12 @@ const LANGUAGES = {
     hook: { kinds: { topline: 2, riff: 2 }, riff: ['push', 'hit', 'slow4', 'lope'], topline: [...SLOW, ...LYRIC], range: [7, 12], off: 0.25 },
     voices: ['fmlead', 'vox', 'brass', 'melody', 'vibraphone'],
   },
+  // Two or three open chords going nowhere in particular, often over the home note.
+  'AURA': {
+    idioms: { vamp: 4, drone: 3, axis: 2 }, colours: { add9: 4, sus2: 3, 9: 2, 7: 1 }, pace: 'long', same: 0.75, pedal: 0.35, inv: 0,
+    hook: { kinds: { topline: 3, riff: 2 }, riff: [...SLOW, 'lope', 'tresillo', 'push'], topline: SLOW, range: [5, 12], off: 0.2 },
+    voices: ['flute', 'kalimba', 'harp', 'mallet', 'vox', 'glass'],
+  },
 };
 
 // ─── Melodic intervals (composer 3) ───────────────────────────────────────────
@@ -467,6 +473,7 @@ const INTERVALS = {
   'POP-PUNK':       { moves: [18, 50, 20, 9,  3],  range: [5, 12],  span: [4, 6] },
   'HYPERPOP':       { moves: [10, 32, 22, 20, 16], range: [9, 17],  span: [6, 8] },
   'VAPORWAVE':      { moves: [10, 48, 24, 12, 6],  range: [7, 12],  span: [5, 6], approach: 0.15 },
+  'AURA':           { moves: [8,  30, 25, 30, 7],  range: [5, 12],  span: [5, 6] },
 };
 
 // A language's melodic intervals, for a composer that has them. Composer 4 is strict
@@ -533,7 +540,7 @@ export const LANGUAGE_NAMES = [
   'AMBIENT', 'DARK', 'JAZZ', 'ORCH', 'ZEN', 'BLUES', 'FOLK', 'DREAM', 'FUNK', 'EPIC',
   'BOSSA NOVA', 'REGGAE', 'HOUSE', 'TRIP-HOP', 'RAGA', 'JUNGLE', 'SOUL', 'DUBSTEP', 'PHONK', 'CITY POP',
   'HARDSTYLE', 'GOSPEL', 'NEW WAVE', 'CHIPTUNE',
-  'ROCK', 'POP-PUNK', 'HYPERPOP', 'VAPORWAVE',
+  'ROCK', 'POP-PUNK', 'HYPERPOP', 'VAPORWAVE', 'AURA',
 ];
 
 export const languageOf = name => LANGUAGES[name] ?? LANGUAGES.ANY;

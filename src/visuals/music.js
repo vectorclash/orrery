@@ -21,7 +21,7 @@ const ROLE = {
   melody: 'lead', flute: 'lead', brass: 'lead', sitar: 'lead', vibraphone: 'lead', monolead: 'lead',
   arpeggio: 'motion', harp: 'motion', pluck: 'motion', kalimba: 'motion',
   mallet: 'motion', clavinet: 'motion', rhodes: 'motion',
-  bell: 'air', glass: 'air', texture: 'air',
+  bell: 'air', glass: 'air', texture: 'air', bowl: 'air',
 };
 const HIT = {
   kick: 'kick', k808: 'kick', k909: 'kick', taiko: 'kick', khard: 'kick', tGe: 'kick', ckick: 'kick',

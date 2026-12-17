@@ -139,7 +139,7 @@ const FIGURES_FOR = {
   AFROBEATS: 'afro', 'AFRO HOUSE': 'afro', AMAPIANO: 'afro', REGGAETON: 'afro',
   FOLK: 'folk',
   'LO-FI': 'lofi', TRAP: 'lofi',
-  ORCH: 'held', EPIC: 'held', AMBIENT: 'held', ZEN: 'held', DREAM: 'held', DARK: 'held',
+  ORCH: 'held', EPIC: 'held', AMBIENT: 'held', ZEN: 'held', AURA: 'held', DREAM: 'held', DARK: 'held',
   BLUES: 'blues',
   REGGAE: 'reggae', 'BOSSA NOVA': 'bossa', SOUL: 'soul', GOSPEL: 'soul', 'CITY POP': 'funk',
   'TRIP-HOP': 'lofi', PHONK: 'lofi', DUBSTEP: 'lofi', RAGA: 'held', 'NEW WAVE': 'newwave', CHIPTUNE: 'newwave',
@@ -347,7 +347,7 @@ const DEEP_FIGURES = {
   lofi: FIGURES.lofi,
   reggae: FIGURES.reggae,
 };
-const DEEP_FOR = { 'DEEP HOUSE': 'held', 'AFRO HOUSE': 'afro', AMAPIANO: 'afro', AFROBEATS: 'afro', REGGAETON: 'afro',
+const DEEP_FOR = { 'DEEP HOUSE': 'held', AURA: 'held', 'AFRO HOUSE': 'afro', AMAPIANO: 'afro', AFROBEATS: 'afro', REGGAETON: 'afro',
   'UK GARAGE': 'garage', 'TRIP-HOP': 'lofi', 'LO-FI': 'lofi', PHONK: 'lofi', TRAP: 'lofi', REGGAE: 'reggae',
   HOUSE: 'house', EDM: 'house', 'NU-DISCO': 'house', TRANCE: 'house', TECHNO: 'held', 'MELODIC TECHNO': 'held', 'FUTURE BASS': 'held', 'LIQUID DNB': 'held', JUNGLE: 'held' };
 const deepFiguresFor = language => DEEP_FIGURES[DEEP_FOR[language] ?? 'deep'];

@@ -27,8 +27,9 @@ const ROOT_NAMES   = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#'
 const SCALE_LABELS = ['AEOLIAN', 'DORIAN', 'PHRYGIAN', 'PENT MINOR', 'PENT MAJOR', 'LYDIAN', 'MIXOLYDIAN', 'MAJOR'];
 const isLoop   = e => e.kind === 'loop';
 const keyLabel = e => `${ROOT_NAMES[e.root - ROOT_BASE_MIDI] ?? ''} ${SCALE_LABELS[e.scale] ?? ''}`.trim();
-const titleOf  = e => e.name || (e.variation ? `${e.genre} · VARIATION` : e.genre) || (isLoop(e) ? 'LOOP' : 'SONG');
-const metaOf   = e => [e.name ? e.genre : null, keyLabel(e), e.tempo ? `${e.tempo} BPM` : null].filter(Boolean).join(' · ');
+const genreText = e => (e.tone ? `${e.genre} · ${e.tone}` : e.genre);
+const titleOf  = e => e.name || (e.variation ? `${genreText(e)} · VARIATION` : genreText(e)) || (isLoop(e) ? 'LOOP' : 'SONG');
+const metaOf   = e => [e.name ? genreText(e) : null, keyLabel(e), e.tempo ? `${e.tempo} BPM` : null].filter(Boolean).join(' · ');
 const lengthOf = e => (!e.seconds ? '' : isLoop(e) ? `${e.seconds}s` : `${Math.floor(e.seconds / 60)}:${String(Math.floor(e.seconds % 60)).padStart(2, '0')}`);
 const wordsOf  = e => [titleOf(e), metaOf(e), e.tempo ? `${Math.round(e.tempo)}BPM` : ''].join(' ').toUpperCase();
 

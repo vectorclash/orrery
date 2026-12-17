@@ -9,6 +9,8 @@ export const audio = {
   masterGain: null,
   reverbGain: null,
   mix:        null, // where masterGain and reverbGain meet, into the master chain
+  earsGain:   null, // the binaural beat's own way in, after the stereo stage (see voices/binaural.js)
+  faders:     [],   // [gain, its level] for each way into the mix: what a fade or a mute moves
   analyser:   null,
   masterOut:  null, // final node before destination — tap this for recording/export
   freqData:   null,
@@ -35,6 +37,7 @@ export const audio = {
   sweeps:     [],   // the filter sweep's stages (see sweep.js and sweepStage below)
   reverbSend: null,
   echoSend:   null, // tempo-synced ping-pong delay
+  ears:       null, // the binaural beat's, around everything the rest goes through
   noise:      null, // shared white-noise buffer (see noise())
 };
 
@@ -308,7 +311,7 @@ const VOICE_PAN = {
   arpeggio: 0.5, mallet: -0.45, drone: 0.15, flute: 0.35, choir: -0.15,
   strings: -0.2, rhodes: 0.2, organ: -0.3, glass: 0.4, harp: -0.4,
   brass: 0.3, vibraphone: 0.45, clavinet: -0.5, sitar: 0.5, kalimba: -0.35,
-  synthbrass: -0.25, monolead: 0.15, // juno and solina are centred: their chorus spreads them
+  bowl: -0.12, synthbrass: -0.25, monolead: 0.15, // juno and solina are centred: their chorus spreads them
   stab: -0.2, vox: 0.25, sawpluck: 0.35, guitar: 0.4,
   cowbell: 0.3, chip: 0.1, chiparp: -0.4, leadgtr: 0.12, fmlead: -0.15, // the rock guitar is double-tracked, a take each side // the piano places its own notes across the field; the FM piano's chorus spreads it
   'kit:hat': 0.3, 'kit:ride': -0.35, 'kit:crash': -0.25, 'kit:tomHi': -0.3,
@@ -324,7 +327,7 @@ const VOICE_DISTANCE = {
   arpeggio: 3, harp: 3, pluck: 3, kalimba: 3, mallet: 3, clavinet: 3, rhodes: 3, vibraphone: 3, organ: 3,
   stab: 3, sawpluck: 3, vox: 3, guitar: 3, piano: 3, epiano: 3, chiparp: 3, rockgtr: 3,
   pad: 6, strings: 6, choir: 6, drone: 6, supersaw: 6, juno: 6, solina: 6, synthbrass: 6,
-  texture: 6, glass: 6, bell: 6,
+  texture: 6, glass: 6, bell: 6, bowl: 6,
 };
 
 // Low cut: the bass owns the bottom octave and a half. Measured solo, pads,
@@ -340,7 +343,7 @@ const VOICE_LOW_CUT = {
   arpeggio: 120, harp: 120, pluck: 120, kalimba: 120, mallet: 120, clavinet: 120, rhodes: 120,
   stab: 120, sawpluck: 120, vox: 160, guitar: 160, piano: 110, epiano: 120, chiparp: 120, rockgtr: 100,
   melody: 140, flute: 140, brass: 140, sitar: 140, vibraphone: 140, monolead: 140, cowbell: 200, chip: 140, leadgtr: 160, fmlead: 140,
-  bell: 250, glass: 250, texture: 250,
+  bell: 250, glass: 250, texture: 250, bowl: 110,
 };
 const RUMBLE_CUT = 35;
 let bassPresent = true;
@@ -513,11 +516,15 @@ export function beginSession() {
   const echoToVerb = ctx.createGain(); echoToVerb.gain.value = 0.25;
   echoOut.connect(echoToVerb); echoToVerb.connect(reverbSend);
 
-  session = { roomBus, hallBus, bite, outputs: [dry, pumped, bite, gate, low, lowGate, echoOut, echoes], echo: [left, right], spaces: [] };
+  const ears = ctx.createGain();
+  ears.connect(audio.earsGain);
+
+  session = { roomBus, hallBus, bite, outputs: [dry, pumped, bite, gate, low, lowGate, echoOut, echoes, ears], echo: [left, right], spaces: [] };
   session.space = makeSpace(ROOMS[state.room] ? state.room : 'room');
   session.space.open(0);
   session.spaces.push(session.space);
   audio.dry        = dry;
+  audio.ears       = ears;
   audio.pumped     = pumped;
   audio.gate       = gate;
   audio.low        = low;
@@ -986,6 +993,9 @@ export function initAudio(ctx = null) {
   audio.reverbGain = audio.ctx.createGain();
   audio.reverbGain.gain.value = 0.45;
 
+  audio.earsGain = audio.ctx.createGain();
+  audio.faders = [[audio.masterGain.gain, 0.55], [audio.reverbGain.gain, 0.45], [audio.earsGain.gain, 1]];
+
   const sr = audio.ctx.sampleRate;
   audio.noise = audio.ctx.createBuffer(1, sr * NOISE_SECONDS, sr);
   const nd = audio.noise.getChannelData(0);
@@ -1046,6 +1056,7 @@ export function initAudio(ctx = null) {
   const image = stereoImage(audio.ctx, 120);
   audio.tape = tapeStage(audio.ctx, audio.mix, image.input);
   image.output.connect(highpass);
+  audio.earsGain.connect(highpass); // each ear as it is: no mono fold, no width
   audio.width = {
     gain: image.width, mid: image.midMeter, side: image.sideMeter,
     m: new Float32Array(image.midMeter.fftSize), s: new Float32Array(image.sideMeter.fftSize),

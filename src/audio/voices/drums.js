@@ -628,6 +628,10 @@ const congaHiA = (t, v, vel) => drumA(t, v, vel, midiToHz(fold(state.rootMidi + 
 // The taiko's two parts each took a draw (the drum's stick, the kick's click).
 const taikoA = (t, v, vel) => { drumA(t, v, vel, midiToHz(fold(state.rootMidi, 31, 42)), null, 0.9, 0.5); kickA(t, v * 0.5, vel); };
 
+// A frame drum, played with the hand: a wide skin with no shell to speak of, so it's the
+// lowest mode, tuned to the key, and a soft slap, with none of a taiko's thud.
+const frameDrum = (t, v, vel) => drumA(t, v, Math.min(vel ?? 1, 0.7), midiToHz(fold(state.rootMidi, 35, 46)), null, 0.7, 0.35);
+
 // Ride: the stick's ping, a handful of the cymbal's modes that sit a little
 // differently on every stroke, over a wash that grows and brightens the harder
 // it's played and darkens as it rings. The machine's ping is three fixed tones.
@@ -859,6 +863,7 @@ const KIT = {
   // The acoustic kit, each level-matched (K-weighted) to the piece it stands in for.
   kickA:   [kickA,   0.365], snareA: [snareA, 0.175], hatA:    [(t, v, vel) => hatA(t, v, vel), 0.028],
   ohatA:   [(t, v, vel) => hatA(t, v, vel, true), 0.018], crashA: [crashA, 0.07],
+  frame:   [frameDrum, 0.34],
   tomLoA:  [tomLoA,  0.26],  tomHiA: [tomHiA, 0.22],  taikoA:  [taikoA,  0.32],
   rideA:   [rideA,   0.455], congaLoA: [congaLoA, 0.2], congaHiA: [congaHiA, 0.18],
 };
@@ -1162,12 +1167,13 @@ const ORIGINAL_BRUSHES = { acoustic: true, bpm: [50, 110], swing: 0.66, human: t
 // (The bars and sounds are in kits.js.)
 // A kit set by hand in no genre is dealt one too; a genre with no production of its own (see
 // production.js) would play the style as written.
-const isBuilt = s => s in BUILT && (state.language === 'ANY' || !!producedAs(state.language));
+const kitOf = s => KIT_FOR[`${state.language} ${s}`] ?? s;
+const isBuilt = s => kitOf(s) in BUILT && (state.language === 'ANY' || !!producedAs(state.language));
 let built = null, builtFor = '';
 function buildKit(s) {
   const key = `${s}|${baseSeed()}|${state.language}`;
   if (key === builtFor) return built;
-  const kit = { ...BUILT[KIT_FOR[`${state.language} ${s}`] ?? s], ...SOUNDS[state.language] }, r = seeded(hashSeed(baseSeed(), 'kit', s));
+  const kit = { ...BUILT[kitOf(s)], ...SOUNDS[state.language] }, r = seeded(hashSeed(baseSeed(), 'kit', s));
   const one = list => (list ? list[Math.floor(r() * list.length)] : null);
   const own = STYLES[s].tracks, beat4 = KICKS.find(k => own[k]);
   const tracks = { ...one(kit.back) };
@@ -1183,7 +1189,7 @@ function buildKit(s) {
   const tone = 2 ** (r() * 0.36 - 0.18);
   const kick = beat4 && { [beat4]: one(kit.kick) ?? own[beat4] };
   sound('snare', kit.snares);
-  built = { ...STYLES[s], pieces, top: kit.top, thump: kit.thump, crack: kit.crack, tone, tracks: { ...kick, ...tracks } };
+  built = { ...STYLES[s], ...(kit.human ? { human: true } : {}), pieces, top: kit.top, thump: kit.thump, crack: kit.crack, tone, tracks: { ...kick, ...tracks } };
   builtFor = key;
   return built;
 }

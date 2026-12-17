@@ -288,6 +288,29 @@ export const BUILT = {
     kicks: ['kround', 'kround', 'kwood', 'k909h'],
     hats: HATS, hands: ['cwide', 'snapH', 'c909d'], shakers: ['shkS', 'shkH', 'shkS'], pieces: CLUB,
   },
+  // Aura's: no sticks. A frame drum, a shaker if anything keeps time, and congas under
+  // the fingers.
+  hands: {
+    human: true,
+    kick: ['x...............', 'x.........o.....', 'x.....o.........', 'x.......g.o.....', 'x..o......o.....'],
+    time: [
+      {}, {},
+      { shaker: 'g...o...g...o...' },
+      { shaker: 'g.g.o.g.g.g.o.g.' },
+      { shaker: '..g...o...g...o.' },
+      { tamb: '....g.......g...' },
+    ],
+    between: [
+      { congaHi: '......g.....o...', congaLo: '..............g.' },
+      { congaHi: '....o.....g.....', congaLo: '.......g......o.' },
+      { congaHi: '...g..o....g..o.', congaLo: '........o.......' },
+      { congaLo: '......o...g.....' },
+      { tomLo: '......g.......o.', tomHi: '...........g....' },
+      { tomHi: '....o..g....o...' },
+    ],
+    over: [{}, {}, { rim: '........g.......' }, { rim: '....g.....g.....' }],
+    kicks: ['frame'], shakers: ['shkS'], pieces: BAND,
+  },
   // Amapiano: the shaker is the timekeeper, the log drum the kick's other half, so the kick
   // itself comes and goes.
   amapiano: {
@@ -1053,7 +1076,7 @@ export const BUILT = {
 BUILT.steppers = { ...BUILT.onedrop, time: [{ hat: 'x.o.x.ogx.o.x.og', ohat: '..............o.' }, ...BUILT.onedrop.time.slice(1)] };
 
 // A style's bars that a genre has its own version of.
-export const KIT_FOR = { 'MELODIC TECHNO techno': 'melodic' };
+export const KIT_FOR = { 'MELODIC TECHNO techno': 'melodic', 'AURA minimal': 'hands' };
 
 // The same bars are played on other drums from one genre to the next.
 export const SOUNDS = {

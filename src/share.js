@@ -38,6 +38,7 @@ export const ALL_INST_KEYS = [
   'drums:chip','bass:chip','chip','chiparp',
   // rock, pop-punk, hyperpop, vaporwave, and the 16-bit sounds
   'rockgtr','leadgtr','bass:fm','fmlead','drums:punk',
+  'bowl',
 ];
 
 // Binary pack: 20 fixed bytes, then the instrument tail if there is one

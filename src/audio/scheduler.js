@@ -1,5 +1,5 @@
 import { audio, beginSession, setEchoTime, setRoom, clearSpace, updateLowCuts, updateLevel, noteClock, gateGap, easeLevel, presetLevel, setTape, tapeFor, beginCycle } from './context.js';
-import { state, SCALE_NAMES, TICK_MS, LOOKAHEAD, ROOT_BASE_MIDI, beat, clamp } from '../state.js';
+import { state, tuneTo, SCALE_NAMES, TICK_MS, LOOKAHEAD, ROOT_BASE_MIDI, beat, clamp } from '../state.js';
 import { seedStreams, reseedStreams, restream, newSeed, stream, within } from '../random.js';
 import { harmony } from './harmony.js';
 import { logChange } from './notes.js';
@@ -10,6 +10,7 @@ import { barBeats, barOrigin } from './meter.js';
 import { lines } from './lines.js';
 import { loopShape, sameShape, loopLine, BAR } from './loop.js';
 import { fxVoice } from './voices/fx.js';
+import { SOLFEGGIO, toneOf, pitchOf } from './tones.js';
 
 import { bassVoice }     from './voices/bass.js';
 import { padVoice }      from './voices/pad.js';
@@ -50,6 +51,8 @@ import { chiparpVoice }    from './voices/chiparp.js';
 import { rockgtrVoice }    from './voices/rockgtr.js';
 import { leadgtrVoice }    from './voices/leadgtr.js';
 import { fmleadVoice }     from './voices/fmlead.js';
+import { bowlVoice }       from './voices/bowl.js';
+import { binauralVoice }   from './voices/binaural.js';
 import { pumpVoice }       from './voices/pump.js';
 import { sweepVoice }      from './voices/sweep.js';
 
@@ -62,7 +65,7 @@ export {
   junoVoice, solinaVoice, synthbrassVoice, monoleadVoice,
   stabVoice, voxVoice, sawpluckVoice, guitarVoice,
   pianoVoice, epianoVoice, cowbellVoice, chipVoice, chiparpVoice,
-  rockgtrVoice, leadgtrVoice, fmleadVoice,
+  rockgtrVoice, leadgtrVoice, fmleadVoice, bowlVoice,
 };
 
 // ─── Orchestration ────────────────────────────────────────────────────────────
@@ -72,7 +75,7 @@ const ROLES = {
   bed:    [padVoice, stringsVoice, choirVoice, organVoice, droneVoice, supersawVoice, junoVoice, solinaVoice, synthbrassVoice],
   lead:   [melodyVoice, fluteVoice, brassVoice, sitarVoice, vibraphoneVoice, monoleadVoice],
   motion: [arpeggioVoice, harpVoice, pluckVoice, kalimbaVoice, malletVoice, clavinetVoice, rhodesVoice],
-  air:    [bellVoice, glassVoice, textureVoice],
+  air:    [bellVoice, glassVoice, textureVoice, bowlVoice],
 };
 // The dance voices have none: they come in with their genre's kit.
 const DANCE_VOICES = [stabVoice, voxVoice, sawpluckVoice, guitarVoice, pianoVoice, epianoVoice, cowbellVoice, chipVoice, chiparpVoice, rockgtrVoice, leadgtrVoice, fmleadVoice];
@@ -141,6 +144,17 @@ function writeFreeLine(at) {
   lines.setFree(loopLine(stream('writing'), state, harmony.written.tokens), at, activeVoices.map(v => v.name), state.language);
 }
 
+// ─── Tuning ───────────────────────────────────────────────────────────────────
+// AURA's band tuned to the solfeggio tone of its key (see tones.js), every other at
+// A = 440. In a song, the tone of its own key `lifted` semitones up: the section's lift,
+// or over the bar that prepares one, the key to come. Each tick too, since Edit moves the
+// key and genre between ticks.
+let lifted = 0;
+function retune() {
+  const aura = state.language === SOLFEGGIO;
+  tuneTo(aura ? pitchOf(toneOf(song.current ? song.base.rootMidi : state.rootMidi, state.scaleIdx, song.current ? lifted : 0)) : 1);
+}
+
 // ─── Session ──────────────────────────────────────────────────────────────────
 // Beat `from` (0, the start) falls at audio time `t`. Fresh buses, a fresh
 // chord progression, and every voice re-enters on the grid. A song's session
@@ -168,6 +182,9 @@ function restart(t, from) {
   pumpVoice.reset();
   sweepVoice.reset();
   fxVoice.reset();
+  binauralVoice.reset();
+  lifted = 0;
+  retune();
   songBeat = from;
   songBass = false;
   heard = null;
@@ -224,7 +241,7 @@ function onBeat(b) {
     // Over: nobody starts another note, and long notes (the drone) let go. A song
     // that ends on a stop lets go of everything: the band has stopped, and only
     // the room rings.
-    if (song.current.ending === 'stop') for (const v of sounding(false).keys()) v.release(transport.timeAt(b));
+    if (song.current.ending === 'stop') for (const v of [...sounding(false).keys(), binauralVoice]) v.release(transport.timeAt(b));
     setActiveVoices([]);
     songBass = false;
     ensemble.hold = false;
@@ -236,7 +253,11 @@ function onBeat(b) {
   if (b === sec.start) enterSection(sec, b);
   setFeel(song.energyAt(sec, b));
   if (b === sec.holdFrom && !sec.turnFrom) harmony.setForm([sec.build.hold], [0.5], b);
-  if (b === sec.turnFrom) harmony.setForm([sec.turn], null, b);
+  if (b === sec.turnFrom) {
+    harmony.setForm([sec.turn], null, b);
+    lifted = song.sectionAt(sec.start + sec.beats)?.shift ?? lifted;
+    retune();
+  }
   const end = sec.start + sec.beats;
   if (sec.gap && b === end - sec.gap) gateGap(transport.timeAt(b), transport.timeAt(end));
 }
@@ -276,6 +297,8 @@ function enterSection(sec, b) {
   const hook = sec.hook || !!sec.build?.tease;
   restream('ensemble', hook ? 'hook' : sec.kind);
   state.rootMidi = ROOT_BASE_MIDI + ((song.base.rootMidi - ROOT_BASE_MIDI + sec.shift) % 12 + 12) % 12;
+  lifted = sec.shift;
+  retune();
   harmony.setForm(sec.prog, sec.colours, b);
   // A 6/4 bar's last two beats hold its chord: set now, so a voice looking ahead to
   // them (a Rhodes anticipating the next chord) already sees it held.
@@ -288,6 +311,7 @@ function enterSection(sec, b) {
   for (const v of ALL_VOICES) v.reset(b);
   bassVoice.newSection();
   fxVoice.reset(b);
+  binauralVoice.reset(b);
 }
 
 // Fuller, brighter, drier and pumping harder the higher the energy.
@@ -397,7 +421,7 @@ function conductLoop(now, skipBass) {
     runVoices(now, transport.timeAt(end), skipBass || !loop.bass);
     const t = transport.timeAt(end);
     if (pending()) {
-      for (const v of sounding(skipBass || !loop.bass).keys()) v.release(t);
+      for (const v of [...sounding(skipBass || !loop.bass).keys(), binauralVoice]) v.release(t);
       if (loop.supply) {
         const supply = loop.supply;
         loop.supply = null;
@@ -425,6 +449,7 @@ function takeOver(plan, t) {
   Object.assign(state, plan.state);
   state.era = era + 1; // the visuals' palette moves on (see animate.js)
   setPlanVoices(plan);
+  retune();
   loop.current = loopShape(plan);
   setRoom(state.room, t);
   setTape(tapeFor(state.language), t);
@@ -478,6 +503,7 @@ function enterPass() {
     bassVoice.newSection(); // every composer: composer 1's bass mutates its pattern bar by bar
     pumpVoice.reset(0);
     sweepVoice.reset(0);
+    binauralVoice.reset(0);
   });
 }
 
@@ -534,7 +560,7 @@ function letGoOfChanges(now, skipBass) {
   const t = Math.max(now, heard.to), playing = sounding(skipBass);
   const another = keyOf() !== heard.key, moved = another || gridOf() !== heard.grid;
   for (const [v, style] of heard.voices) if (moved || playing.get(v) !== style) v.release(t);
-  if (another) clearSpace(t);
+  if (another) { binauralVoice.release(t); clearSpace(t); }
 }
 
 // ─── Tick ─────────────────────────────────────────────────────────────────────
@@ -542,6 +568,7 @@ function runVoices(now, horizon, skipBass) {
   pumpVoice.tick(now, horizon);
   sweepVoice.tick(now, horizon);
   if (song.current) fxVoice.tick(now, horizon);
+  binauralVoice.tick(now, horizon);
   if (!skipBass) bassVoice.tick(now, horizon);
   for (const v of activeVoices) v.tick(now, horizon);
 }
@@ -554,6 +581,7 @@ export function tick({ skipBass = false } = {}) {
   updateLevel();
   noteClock();
   setTape(tapeFor(state.language), now);
+  retune();
 
   letGoOfChanges(now, skipBass);
   if (transport.tick(now)) setEchoTime(beat() * 0.75, now);

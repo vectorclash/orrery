@@ -124,6 +124,7 @@ export const STYLES = {
 export function styleFor(plan) {
   const d = plan.voices.includes('drums') ? plan.drumStyle : null;
   const v = new Set(plan.voices);
+  if (plan.state.language === 'AURA' && d === 'minimal') return 'DRIFT';
   if (!d || (plan.state.density < 0.35 && !['techno', 'trance', 'house', 'deep_house'].includes(d))) return 'DRIFT';
   if (['synthwave', 'outrun', 'newwave', 'chip'].includes(d)) return 'RETRO';
   if (['cinematic', 'ghost'].includes(d) || (v.has('strings') && v.has('choir'))) return 'CINEMA';

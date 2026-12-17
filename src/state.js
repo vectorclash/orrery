@@ -87,7 +87,11 @@ export function lerp(a, b, t) { return a + (b - a) * t; }
 export function clamp(x, lo, hi) { return Math.max(lo, Math.min(hi, x)); }
 
 // ─── Music helpers ────────────────────────────────────────────────────────────
-export function midiToHz(midi) { return 440 * Math.pow(2, (midi - 69) / 12); }
+// The band's tuning: 1 is A = 440. Only AURA moves it, to put its home note on a
+// solfeggio tone (see audio/tones.js and `retune` in audio/scheduler.js).
+let pitch = 1;
+export function tuneTo(ratio) { pitch = ratio; }
+export function midiToHz(midi) { return 440 * Math.pow(2, (midi - 69) / 12) * pitch; }
 
 export function beat() { return 60 / state.tempo; }
 

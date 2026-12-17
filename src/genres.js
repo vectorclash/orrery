@@ -164,7 +164,37 @@ export const GENRES = [
   { name:'VAPORWAVE', electronic:true, scaleIdx:7, tempo:78, density:0.55, brightness:0.48, spaciousness:0.75, harmony:0.60, chord:8, room:'hall',
     bpm:[62,92], scales:[7,5,1],
     kit:{ drums:['synthwave','newwave','boombap','disco'], bass:['slap','fm','synth','deep'], cores:[['epiano','epiano','rhodes'],['juno','solina','pad']], extra:['vox','fmlead','synthbrass','glass','vibraphone','strings'], extras:[1,2] } },
+  // Nine home notes, the solfeggio tones (see audio/tones.js), with a binaural beat under
+  // them, from a bowl ringing in an empty hall to a deep house record that begins and ends
+  // as one. No one feel or kit covers that, so it's three moods, each with its own: still,
+  // flowing (hand drums, a kalimba) and rising. Flowing is what it's written down as.
+  { name:'AURA', scaleIdx:4, tempo:84, density:0.33, brightness:0.42, spaciousness:0.85, harmony:0.82, chord:8, room:'cathedral',
+    bpm:[72,94], scales:[4,5,1,0], guests:['AMBIENT','ZEN','DREAM','RAGA','FOLK','ORCH'],
+    kit:{ drums:['minimal'], bass:['sub'], cores:[['kalimba','harp','kalimba'],['pad','drone','choir','juno']], extra:['bowl','bowl','flute','glass','bell','strings','sitar','mallet'], extras:[1,3] },
+    moods:[
+      { weight:3, tempo:58, density:0.2, brightness:0.34, spaciousness:0.92, scaleIdx:5, bpm:[50,66], scales:[4,5,4,1],
+        kit:{ drums:[null], bass:[null,null,'sub'], cores:[['bowl'],['drone','pad','choir','solina']], extra:['flute','harp','glass','bell','strings','texture'], extras:[1,3] } },
+      { weight:3 },
+      { weight:4, tempo:118, density:0.58, brightness:0.55, spaciousness:0.68, scaleIdx:1, pump:0.7, room:'hall', bpm:[114,122], scales:[1,0,1,5],
+        kit:{ drums:['deep_house'], bass:['deep'], cores:[['rhodes','rhodes','stab'],['pad','juno','solina','choir'],['bowl']], extra:['kalimba','flute','vox','glass','mallet','texture'], extras:[1,2] } },
+    ] },
 ];
+
+// A genre that comes in moods, as one of them: the genre with that mood's feel and kit in
+// place of its own. Drawn, or, to go with a feel already set (a tempo), the one nearest
+// it, or with a kit (its drum style, or null), the one that has those drums.
+export function moodOf(g, { tempo, drums } = {}) {
+  if (!g?.moods) return g;
+  const all = g.moods.map(m => ({ ...g, ...m, moods: null }));
+  const by = drums === undefined ? all : all.filter(m => m.kit.drums.includes(drums));
+  const pool = by.length ? by : all;
+  if (tempo !== undefined) {
+    const off = ({ bpm: [lo, hi] }) => Math.max(0, lo - tempo, tempo - hi);
+    return pool.reduce((a, m) => (off(m) < off(a) ? m : a));
+  }
+  let r = Math.random() * pool.reduce((s, m) => s + m.weight, 0);
+  return pool.find(m => (r -= m.weight) <= 0) ?? pool[0];
+}
 
 // The genre a kit is from, for a song that doesn't say (a link from before languages, or
 // a kit set by hand): the one that uses these drums, and this bass if more than one does.

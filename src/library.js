@@ -40,7 +40,7 @@ const changed = e => e.changed ?? e.at ?? 0;
 const byNewest = (a, b) => (b.at ?? 0) - (a.at ?? 0);
 
 // What a kept entry is besides its link, name and times: as the database holds it.
-const INFO = ['genre', 'root', 'scale', 'tempo', 'seconds', 'variation'];
+const INFO = ['genre', 'root', 'scale', 'tempo', 'seconds', 'variation', 'tone'];
 const infoOf = e => Object.fromEntries(INFO.filter(k => e[k] !== undefined).map(k => [k, e[k]]));
 
 const listeners = new Set();

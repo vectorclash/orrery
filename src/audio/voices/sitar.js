@@ -1,5 +1,5 @@
 import { audio, getVoiceBus } from '../context.js';
-import { state, beat, rand, register, fold, random } from '../../state.js';
+import { state, beat, rand, register, fold, random, midiToHz } from '../../state.js';
 import { createVoice } from '../transport.js';
 import { logNote } from '../notes.js';
 import { createPhraser } from '../phrase.js';
@@ -31,7 +31,7 @@ const STRING = { t60: 2.8, bright: 0.85, pick: 0.07, stretch: 0.35, body: 'sitar
 const TARAB_SECONDS = 4.3;
 const tarabs = new Map();
 function tarab(midi) {
-  const key = `${midi}|${audio.ctx.sampleRate}`;
+  const key = `${midiToHz(midi)}|${audio.ctx.sampleRate}`;
   if (!tarabs.has(key)) {
     tarabs.set(key, pluckBuffer(midi, { t60: 4, bright: 0.5, pick: 0.2, stretch: 0.4, length: TARAB_SECONDS, body: 'sitar', seed: 'tarab' }));
   }

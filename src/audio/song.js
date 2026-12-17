@@ -1,4 +1,5 @@
 import { producedAs } from './production.js';
+import { SOLFEGGIO, climbFrom } from './tones.js';
 import { SCALE_NAMES, LOOKAHEAD } from '../state.js';
 import { seeded, hashSeed } from '../random.js';
 import { progressionsFor } from './harmony.js';
@@ -22,10 +23,11 @@ import { METERS, FOUR, METER_GENRES, METER_DRUMS, METER_CHANCE, BOLD_CHANCE, GEN
 // energy. Every section of a kind is seeded alike (see reseedStreams), so a
 // second chorus plays what the first one played.
 //
-// Three forms:
+// Four forms:
 //   song    -- intro, verses, choruses (the hook), a bridge, an outro
 //   club    -- dance music: grooves, builds (see BUILDS), drops, breakdowns
 //   ambient -- no beat to speak of: a theme, swells and drifts
+//   rise    -- AURA's dance songs: out of an ambient piece, up into club music, and back
 
 // What each kind of section is for. `energy` is where it starts and ends
 // (0 the barest, 1 everything at full tilt); the conductor sets density,
@@ -107,10 +109,15 @@ const FORMS = {
     [2, ['dawn', 'theme', 'drift', 'swell', 'dusk']],
     [1, ['dawn', 'drift', 'theme', 'swell', 'drift', 'dusk']],
   ],
+  rise: [
+    [3, ['dawn', 'drift', 'groove', 'build', 'drop', 'breakdown', 'build', 'drop', 'drift', 'dusk']],
+    [2, ['dawn', 'drift', 'groove', 'breakdown', 'build', 'drop', 'drift', 'dusk']],
+    [2, ['dawn', 'drift', 'build', 'drop', 'breakdown', 'build', 'drop', 'groove', 'dusk']],
+  ],
 };
 
 // Lengths in seconds, for a song not given one (Infinite mode's).
-const LENGTH = { song: [150, 230], club: [190, 280], ambient: [170, 260] };
+const LENGTH = { song: [150, 230], club: [190, 280], ambient: [170, 260], rise: [210, 300] };
 
 // The shortest a song can be at a tempo, in seconds: its lead-in and least ring
 // (see RING_LEAST), and SHORTEST_BEATS -- an intro of a bar, a hook of a phrase,
@@ -180,10 +187,11 @@ function endingFor(seed, form, target) {
   const r = seeded(hashSeed(seed, 'ending'));
   const x = Math.min(1, Math.max(0, (target - ENDING_SPAN[0]) / (ENDING_SPAN[1] - ENDING_SPAN[0])));
   const at = ([lo, hi]) => lo + (hi - lo) * x;
-  const outro = at(OUTRO_CHANCE[form === 'ambient' ? 'ambient' : 'band']);
+  const fades = form === 'ambient' || form === 'rise';
+  const outro = at(OUTRO_CHANCE[fades ? 'ambient' : 'band']);
   const a = r(), b = r();
   if (a < outro) return b < at(LONG_CHANCE) ? 'long' : 'outro';
-  if (form === 'ambient') return 'held';
+  if (fades) return 'held';
   return b < BUTTON_CHANCE ? 'button' : 'stop';
 }
 
@@ -194,6 +202,7 @@ const CUTS = {
   song:    [[['bridge'], 0], [['pre'], 0], [['chorus'], 2], [['verse'], 1], [['chorus'], 1]],
   club:    [[['groove'], 0], [['breakdown'], 0], [['build', 'drop'], 1], [['drop'], 1]],
   ambient: [[['drift'], 0], [['swell'], 1], [['theme'], 1], [['theme'], 0]],
+  rise:    [[['groove'], 0], [['drift'], 1], [['breakdown'], 0], [['build', 'drop'], 1], [['drift'], 0], [['drop'], 1]],
 };
 
 // Section lengths in bars: phrases of four and eight, as songs are written.
@@ -317,8 +326,9 @@ const SOFT_DRUMS = new Set(['minimal', 'ghost']);
 
 export function formFor(plan) {
   const d = plan.drumStyle;
-  if (d && CLUB_DRUMS.has(d)) return 'club';
-  if (!d || (SOFT_DRUMS.has(d) && plan.state.density < 0.45)) return 'ambient';
+  const aura = plan.state.language === SOLFEGGIO;
+  if (d && CLUB_DRUMS.has(d)) return aura ? 'rise' : 'club';
+  if (!d || (SOFT_DRUMS.has(d) && (aura || plan.state.density < 0.45))) return 'ambient';
   return 'song';
 }
 
@@ -373,6 +383,8 @@ function changeFor(plan, form, kinds, meter) {
   const kind = options[Math.floor(k * options.length)];
   return kind === 'bridge' ? { kind, meter: METERS[bridges[Math.floor(m * bridges.length)]] } : { kind };
 }
+
+const CLIMB_CHANCE = 0.55; // of the rising songs on a tone with another to climb to
 
 const gcd = (a, b) => (b ? gcd(b, a % b) : a);
 const lcm = (a, b) => a * b / gcd(a, b);
@@ -593,7 +605,7 @@ function composeIn(plan, roleOf, meter) {
   // ends on a button instead (an ambient piece, on the chord held).
   if (total() > room && outro) {
     kinds.pop();
-    ending = form === 'ambient' ? 'held' : 'button';
+    ending = form === 'ambient' || form === 'rise' ? 'held' : 'button';
     outro = false;
     struck = ending === 'button';
   }
@@ -694,6 +706,11 @@ function composeIn(plan, roleOf, meter) {
     lift = 2;
     lastChorus = kinds.lastIndexOf('drop');
   }
+  // AURA's climbs to the next solfeggio tone, where that's a key change (see tones.js).
+  if (writing && form === 'rise' && kinds.filter(k => k === 'drop').length >= 2 && seeded(hashSeed(seed, 'climb'))() < CLIMB_CHANCE) {
+    lift = climbFrom(plan.state.rootMidi, plan.state.scaleIdx);
+    lastChorus = kinds.lastIndexOf('drop');
+  }
 
   const sections = [];
   const seen = {};
@@ -739,7 +756,7 @@ function composeIn(plan, roleOf, meter) {
       // Transitions
       fill:     (!!next || struck) && form !== 'ambient',             // drum fill on the last bar
       gap:      kind === 'build' && next === 'drop' ? gap : 0,        // silence before the drop
-      swell:    (next === 'chorus' || next === 'swell') && kind !== 'chorus',
+      swell:    ((next === 'chorus' || next === 'swell') && kind !== 'chorus') || (form === 'rise' && next === 'groove'),
       impact:   kind === 'drop' || (kind === 'chorus' && final),
       downlift: kind === 'breakdown',
       crash:    kind === 'chorus' || kind === 'drop' || kind === 'swell',
@@ -840,7 +857,7 @@ function arrangeIn(song, plan, roleOf, meter) {
     s.turnFrom = s.turn && s.beats > sB ? s.start + Math.floor((s.beats - 1e-9) / sB) * sB : null;
     const roles = b ? { ...s.roles, lead: b.tease ? 1 : 0, bass: b.bass || b.pedal, drums: b.drums } : s.roles;
     const voices = [];
-    const most = plan.state.composer >= 2 ? producedAs(plan.state.language)?.most : null; // see production.js
+    const most = plan.state.composer >= 2 ? producedAs(plan.state.language, plan.state.tempo)?.most : null; // see production.js
     for (const role of ['bed', 'motion', 'lead', 'air']) voices.push(...byRole[role].slice(0, Math.min(roles[role], most?.[role] ?? 9)));
     if (carriers) withMeter(s.meter ?? meter, () => assignLines(s, b, carriers, voices, sB));
     const drums = hasDrums && roles.drums ? roles.drums : null;
