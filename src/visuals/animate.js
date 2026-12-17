@@ -18,6 +18,11 @@ import { state } from '../state.js';
 // same at any frame rate -- the live view's, or a music video's (see
 // video/stage.js), which steps the same frames on a clock of its own.
 
+// The live view's director while AUTO is on (see auto.js): `before` the scene moves, told
+// the frame's length, says how much of it the scene has (slow motion: less than all);
+// `after`, the camera and the effects are its own.
+export const directed = { before: null, after: null };
+
 let cameraAngle = 0;
 let audioStartT = null;
 const FADE_IN   = 2.5; // seconds to ramp audio reactivity from 0 → full
@@ -77,17 +82,17 @@ export function updateFrame(t, dt) {
   camera.lookAt(0, 0, 0);
 }
 
-export function drawFrame(t, dt) {
-  updateFrame(t, dt);
-  render(dt);
-}
-
 // ─── The live view ────────────────────────────────────────────────────────────
+let lost = 0; // seconds the scene is behind the clock, from slow motion
 function animate(timestamp) {
   requestAnimationFrame(animate);
   clock.update(timestamp);
   const dt = Math.min(0.1, clock.getDelta());
-  drawFrame(clock.getElapsed(), dt);
+  const sceneDt = dt * (directed.before?.(dt) ?? 1);
+  lost += dt - sceneDt;
+  updateFrame(clock.getElapsed() - lost, sceneDt);
+  directed.after?.(dt, sceneDt);
+  render(sceneDt);
   updateLogo(dt); // the page's logo, not the scene: a music video has none
 }
 

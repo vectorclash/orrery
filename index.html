@@ -198,11 +198,53 @@
     }
     .dock-btn svg { display: block; width: 20px; height: 20px; }
     /* An icon, not a word: narrower, so the four words fit on a phone. */
-    #kaleido-btn { flex: 0 0 52px; }
+    #kaleido-btn { flex: 0 0 52px; position: relative; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
     @media (hover: hover) { .dock-btn:hover { color: var(--ink-1); } }
     .dock-btn.active { color: var(--ink-1); border-top-color: var(--line-sel); }
     /* The kaleidoscope is a switch, not a place: lit when on, with no edge. */
     #kaleido-btn.active { border-top-color: transparent; background: var(--sel); }
+    /* In AUTO its icon turns. */
+    #kaleido-btn.auto svg { animation: kaleido-turn 12s linear infinite; }
+    @keyframes kaleido-turn { to { transform: rotate(360deg); } }
+    /* Held down, it fills from its foot; full, the controls go (see show.js). */
+    #kaleido-btn::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background: var(--sel);
+      transform: scaleY(0);
+      transform-origin: bottom;
+      transition: transform 0.2s ease-out;
+      pointer-events: none;
+    }
+    #kaleido-btn.holding::after { transform: scaleY(1); transition: transform 0.45s linear 0.15s; }
+    /* What it has just been switched to, over it for a moment. */
+    #visual-label {
+      position: absolute;
+      right: 0;
+      bottom: calc(100% + 10px);
+      padding: 7px 8px 5px 11px;
+      background: var(--panel);
+      border: 1px solid var(--line-2);
+      color: var(--ink-1);
+      font-size: 11px;
+      letter-spacing: 3px;
+      line-height: 1.2;
+      white-space: nowrap;
+      opacity: 0;
+      transform: translateY(6px);
+      transition: opacity 0.3s, transform 0.3s;
+      pointer-events: none;
+    }
+    #visual-label.shown { opacity: 1; transform: none; transition-duration: 0.15s; }
+
+    /* ─── The show ────────────────────────────────────────────────────────── */
+    /* The scene alone (see show.js): everything on it faded away, and a sheet of
+       nothing over the whole screen to take the press that brings it back. */
+    #ui { transition: opacity 0.5s, visibility 0s; }
+    body.showing #ui { opacity: 0; visibility: hidden; transition: opacity 0.6s, visibility 0s 0.6s; }
+    #show-cover { position: fixed; inset: 0; z-index: 10; cursor: none; touch-action: none; -webkit-tap-highlight-color: transparent; }
+    #show-cover[hidden] { display: none; }
 
     @media (min-width: 760px) {
       :root { --dock-h: calc(66px + env(safe-area-inset-bottom, 0px)); --bar-h: 70px; }
@@ -1248,7 +1290,9 @@
     @media (prefers-reduced-motion: reduce) {
       #infinite-ui, #infinite-ui.away,
       .page, .page.shown, .page-inner, #manual-ui, #manual-ui.shown, #manual-ui-fold, #manual-ui.collapsed #manual-ui-fold,
-      #player-bar, #player-bar.shown, #bar-progress { transition: none; }
+      #player-bar, #player-bar.shown, #bar-progress,
+      #ui, body.showing #ui, #visual-label, #visual-label.shown { transition: none; }
+      #kaleido-btn.auto svg { animation: none; }
     }
   </style>
 </head>
@@ -1585,14 +1629,16 @@
       <button class="dock-btn" data-go="listen" title="The player, over the scene">LISTEN</button>
       <button class="dock-btn" data-go="library" title="The songs and loops you've kept, and what you've heard lately">LIBRARY</button>
       <button class="dock-btn" data-go="edit" title="The settings of what's playing: change any and it's your own">EDIT</button>
-      <button class="dock-btn" id="kaleido-btn" aria-pressed="false" aria-label="Kaleidoscope" title="Kaleidoscope (K)">
+      <button class="dock-btn" id="kaleido-btn" aria-pressed="false" aria-label="Visuals: off" title="Kaleidoscope, AUTO, off (K). Hold for the scene alone (F)">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true">
           <path d="M12 2 20.66 7v10L12 22l-8.66-5V7ZM12 2v20M20.66 7 3.34 17M20.66 17 3.34 7"/>
         </svg>
+        <span id="visual-label" aria-hidden="true"></span>
       </button>
     </nav>
 
   </div>
+  <div id="show-cover" hidden></div>
 
   <script type="module" src="src/main.js"></script>
 </body>

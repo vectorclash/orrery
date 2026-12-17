@@ -141,7 +141,8 @@ export const intensityFor = plan => Math.min(1.2, Math.max(0.55, 0.45 + 0.7 * (p
 // Each a camera move over a shot `d` seconds long, `s` seconds in: where the
 // camera is (cylindrical: radius, azimuth, height), what it looks at, its
 // field of view and roll. `k` is the shot's own draw (start angle, direction).
-const ease = x => x * x * (3 - 2 * x), easeIn = x => x * x, easeOut = x => 1 - (1 - x) * (1 - x);
+export const ease = x => x * x * (3 - 2 * x);
+const easeIn = x => x * x, easeOut = x => 1 - (1 - x) * (1 - x);
 const SHOTS = {
   orbit: (s, d, k) => { const a = k.az + k.dir * 0.18 * s; return { r: 7.5, a, y: Math.sin(a * 0.37) * 2.2 + 1, ty: 0, fov: 60, roll: 0 }; },
   wide:  (s, d, k) => ({ r: 12.5 - 1.2 * Math.min(1, s / d), a: k.az + k.dir * 0.05 * s, y: 3.2, ty: 0, fov: 50, roll: 0 }),
@@ -160,7 +161,7 @@ const SHOTS = {
 // The shots where the camera moves in: the only ones the warp flies in (see direct).
 const FLIES = new Set(['arrive', 'push', 'fly']);
 const turnTo = (from, to) => ((to - from) % (Math.PI * 2) + Math.PI * 3) % (Math.PI * 2) - Math.PI;
-function blendPose(a, b, x) {
+export function blendPose(a, b, x) {
   const m = (p, q) => p + (q - p) * x;
   return { r: m(a.r, b.r), a: a.a + turnTo(a.a, b.a) * x, y: m(a.y, b.y), ty: m(a.ty, b.ty), fov: m(a.fov, b.fov),
     roll: m(a.roll, b.roll), top: x < 0.5 ? a.top : b.top };
@@ -169,7 +170,8 @@ function blendPose(a, b, x) {
 // ─── The plan ─────────────────────────────────────────────────────────────────
 // `take`: { cut, duration } -- where the video starts in the render, and how
 // long it is. `options`: { style, look ('song' or one of fx.LOOKS or 'mirrors'),
-// camera ('directed' | 'orbit'), seed, variant }. The variant (0, or SHUFFLE's
+// camera ('directed' | 'orbit'), seed, variant, lookAs }. `lookAs`: looks the style
+// would choose, shown as others instead (the live view has fewer, see visuals/auto.js). The variant (0, or SHUFFLE's
 // draw) makes another plan from the same song and style: other shots, looks.
 export function planVideo(take, options) {
   const style = STYLES[options.style] ?? STYLES.CLUB;
@@ -180,8 +182,10 @@ export function planVideo(take, options) {
 
   // The song's sections in video time; a loop gets phrases of 8 bars.
   let sections;
-  const s = song.current;
-  if (s) {
+  const s = take.sections ? null : song.current;
+  if (take.sections) { // the live view's, for a loop (see visuals/auto.js)
+    sections = take.sections;
+  } else if (s) {
     sections = s.sections.map(x => ({ ...x, t0: at(x.start), t1: at(x.start + x.beats), role: ROLE[x.kind] ?? 'mid' }));
   } else {
     sections = [];
@@ -205,7 +209,8 @@ export function planVideo(take, options) {
     const len = bars ? bars * (s?.meter?.beats ?? 4) * spb : Infinity; // the song's bars
     const lookFor = () => {
       if (options.look !== 'song') return options.look;
-      return pick(style.looks[sec.role] ?? ['orrery']);
+      const look = pick(style.looks[sec.role] ?? ['orrery']);
+      return options.lookAs?.[look] ?? look; // (after the draw, so the rest of the plan is the same)
     };
     let look = lookFor();
     for (let t = Math.max(0, sec.t0), n = 0; t < Math.min(take.duration, sec.t1) - 1e-6; t += len, n++) {
@@ -226,12 +231,28 @@ export function planVideo(take, options) {
   }
   // The silences before drops, in video time.
   const gaps = sections.filter(x => x.gap).map(x => ({ t0: at(x.start + x.beats - x.gap), t1: at(x.start + x.beats) }));
-  return { style, sections, shots, take, options, at, gaps };
+  return { style, sections, shots, take, options, at, gaps, live: null };
 }
+
+// A plan directing the live view (visuals/auto.js) has `live`:
+//   beatAt(t), song   its own beat and song, since by the time one is heard the engine
+//                     may already have the next
+//   enter, from       the first shot glides from pose `from(t)` over `enter` seconds,
+//   dissolve          its look dissolving in over at least this many
+//   through(pose)     what becomes of each pose (blended with the live view's orbit)
+// and no fade from black or to it: one song's end runs into the next one's start.
 
 // ─── Each frame ───────────────────────────────────────────────────────────────
 const _target = new THREE.Vector3();
 let lastFlashAt = -Infinity, flash = 0, punch = 0, lastImpact = null, shakeSeed = 0, lastCrash = 0;
+
+// The video's clock moved back by `s` seconds: the live view is on to its next plan.
+// Only the last flash is carried over, so none comes too soon after it.
+export function rebaseDirector(s) {
+  const last = lastFlashAt - s;
+  resetDirector();
+  lastFlashAt = last;
+}
 
 // From the start again: the preview jumped (see stage.js).
 export function resetDirector() {
@@ -245,6 +266,21 @@ function shotAt(plan, t) {
   return lo;
 }
 const poseOf = (shot, t) => SHOTS[shot.kind](t - shot.t0, shot.t1 - shot.t0, shot.k);
+
+// The camera at `pose`, shaken by `shake` world units, its view narrowed by `punchIn` degrees.
+export function placeCamera(pose, shake = 0, punchIn = 0) {
+  camera.position.set(
+    Math.sin(pose.a) * pose.r + shake * Math.sin(shakeSeed * 1.3),
+    pose.y + shake * Math.sin(shakeSeed * 1.7 + 1),
+    Math.cos(pose.a) * pose.r + shake * Math.sin(shakeSeed * 2.1 + 2));
+  _target.set(0, pose.ty, 0);
+  if (pose.top) camera.up.set(Math.sin(pose.roll), 0, Math.cos(pose.roll));
+  else camera.up.set(0, 1, 0);
+  camera.lookAt(_target);
+  if (!pose.top && pose.roll) camera.rotateZ(pose.roll);
+  const fov = pose.fov - punchIn;
+  if (Math.abs(camera.fov - fov) > 1e-3) { camera.fov = fov; camera.updateProjectionMatrix(); }
+}
 
 // Before the frame's update: what's in the scene (the 3D mirrors).
 export function directScene(plan, t) {
@@ -264,7 +300,8 @@ export function direct(plan, t, dt, intensity, amounts, added = {}) {
   const i = shotAt(plan, t), shot = shots[i];
   if (!shot) return;
   const sec = shot.sec, role = sec.role;
-  const beat = transport.heardBeatAt(t + take.cut);
+  const live = plan.live;
+  const beat = live ? live.beatAt(t) : transport.heardBeatAt(t + take.cut);
 
   // ── Camera ──
   let pose = poseOf(shot, t);
@@ -273,27 +310,19 @@ export function direct(plan, t, dt, intensity, amounts, added = {}) {
     const x = Math.min(1, (t - shot.t0) / style.glide);
     if (x < 1) pose = blendPose(poseOf(prev, t), pose, ease(x));
   }
+  if (live) {
+    if (!prev && live.enter && t < live.enter) pose = blendPose(live.from(t), pose, ease(Math.max(0, t / live.enter)));
+    pose = live.through(pose);
+  }
   if (options.camera !== 'orbit' || shot.kind === 'fly') { // otherwise the live view's orbit (animate.js) stands
-    const hits = music.hits;
     // A kick shakes the camera a little, in the styles that hit.
-    const shake = style.shake * intensity * hits.kick * 0.06;
     shakeSeed += dt * 40;
-    camera.position.set(
-      Math.sin(pose.a) * pose.r + shake * Math.sin(shakeSeed * 1.3),
-      pose.y + shake * Math.sin(shakeSeed * 1.7 + 1),
-      Math.cos(pose.a) * pose.r + shake * Math.sin(shakeSeed * 2.1 + 2));
-    _target.set(0, pose.ty, 0);
-    if (pose.top) camera.up.set(Math.sin(pose.roll), 0, Math.cos(pose.roll));
-    else camera.up.set(0, 1, 0);
-    camera.lookAt(_target);
-    if (!pose.top && pose.roll) camera.rotateZ(pose.roll);
-    const fov = pose.fov - 6 * punch;
-    if (Math.abs(camera.fov - fov) > 1e-3) { camera.fov = fov; camera.updateProjectionMatrix(); }
+    placeCamera(pose, style.shake * intensity * music.hits.kick * 0.06, 6 * punch);
   }
 
   // ── The look ──
   // 3D mirrors are geometry, not a fold of the frame: into or out of them, a cut.
-  const dissolve = shot.look === 'mirrors' || shot.lookFrom === 'mirrors' ? 0 : style.dissolve;
+  const dissolve = shot.look === 'mirrors' || shot.lookFrom === 'mirrors' ? 0 : Math.max(style.dissolve, live && !prev ? live.dissolve : 0);
   const into = Math.min(1, dissolve ? (t - shot.t0) / dissolve : 1);
   fx.look.from = into < 1 ? shot.lookFrom : shot.look;
   // The 3D mirrors and the warp are in the scene: the frame isn't folded for either.
@@ -324,7 +353,7 @@ export function direct(plan, t, dt, intensity, amounts, added = {}) {
   flash *= Math.exp(-dt / 0.2);
   punch *= Math.exp(-dt / 0.4);
   // In and out of black.
-  const fade = Math.max(0, 1 - t / 1.5, (t - (take.duration - 2.5)) / 2.5);
+  const fade = live ? 0 : Math.max(0, 1 - t / 1.5, (t - (take.duration - 2.5)) / 2.5);
 
   // ── Effects ──
   const level = ROLE_LEVEL[role] ?? 0.7;
@@ -334,8 +363,9 @@ export function direct(plan, t, dt, intensity, amounts, added = {}) {
       // Exactly the filter the build shuts (sweep.js): blur while it's shut.
       // Eased in over the build's first beat, where the filter snaps shut:
       // the picture going murky on one frame reads as a fault, not a build.
-      const shut = song.current ? (buildClosed(beat) ?? 0) : 0;
-      const into = song.current ? beat - (song.sectionAt(beat)?.start ?? 0) : 1;
+      const playing = song.current && (!live || live.song === song.current);
+      const shut = playing ? (buildClosed(beat) ?? 0) : 0;
+      const into = playing ? beat - (song.sectionAt(beat)?.start ?? 0) : 1;
       v *= Math.min(1, shut / 0.8) * ease(Math.min(1, Math.max(0, into)));
     } else if (name === 'trails') v *= TRAIL_LEVEL[role] ?? 1;
     else if (name === 'warp') v *= WARP_LEVEL[role] ?? 0.6;

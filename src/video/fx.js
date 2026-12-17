@@ -792,8 +792,28 @@ function warmPasses() {
   scrap.dispose();
 }
 
+// The same for the live view, where the music is being played by this page too and a
+// stall of a tenth of a second is a hole in it: compiled by the browser on the side, then
+// drawn once each, a pass a frame.
+const nextFrame = () => new Promise(requestAnimationFrame);
+async function warmGently() {
+  const scrap = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, depthBuffer: false });
+  for (const q of ALL_PASSES) {
+    for (const u of Object.values(q.material.uniforms)) if (u.value === null) u.value = blank;
+    renderer.setRenderTarget(q === finish ? null : scrap); // what it draws to is part of what's compiled
+    const compiled = renderer.compileAsync(q._mesh, camera);
+    renderer.setRenderTarget(null);
+    await compiled;
+    await nextFrame();
+    run(q, blank, scrap);
+    renderer.setRenderTarget(null);
+  }
+  scrap.dispose();
+}
+
 export const chain = {
   warm: warmPasses,
+  warmGently,
 
   // The trails forgotten: the picture jumped (the preview's playhead moved),
   // and what they remember is of somewhere else.
@@ -816,6 +836,10 @@ export const chain = {
 
   render(dt) {
     time += dt;
+    // All night in the live view: kept small enough for a shader's precision. (An hour
+    // is a whole number of turns of everything that follows it at a steady rate.)
+    if (time > 3600) { time -= 3600; shockAt -= 3600; }
+    if (Math.abs(depth) > 1000) depth %= 2 * 1.3862944; // the tunnel's two rings (fold, above)
     const P = planet();
     // The scene (lensed, if the lens is on), then its bloom.
     if (lensing(P)) {

@@ -83,6 +83,10 @@ const ALL_VOICES = [bassVoice, drumsVoice, ...Object.values(ROLES).flat(), ...DA
 
 export let activeVoices = [];
 
+// The plan the engine has, for the visuals' director, which chooses by it (see
+// visuals/auto.js): LOOPS' next loop's from the moment it's scheduled.
+export const playing = { plan: null };
+
 // A manual-mode arrangement as plain data, so the export renderer (its own
 // copy of the engine, in an iframe) can play exactly what the controls say.
 // { state: {...fields}, bassStyle, drumStyle, voices: [names], song?: { seed } }
@@ -92,6 +96,7 @@ export let activeVoices = [];
 // With `loop` ({ seed, length }), a loop's: a whole number of bars that plays the
 // same every time round, at the tempo that fits them into its length (see loop.js).
 export function applyPlan(plan) {
+  playing.plan = plan;
   Object.assign(state, plan.state);
   if (plan.bassStyle) bassVoice.setStyle(plan.bassStyle);
   if (plan.drumStyle) drumsVoice.setStyle(plan.drumStyle);
@@ -117,6 +122,7 @@ export function applyPlan(plan) {
 // The instruments and styles a plan names, for what's playing now, whatever it is:
 // Edit's instruments changed while a loop plays.
 export function setPlanVoices(plan) {
+  playing.plan = plan;
   loop.bass = !!plan.bassStyle;
   if (plan.bassStyle) bassVoice.setStyle(plan.bassStyle);
   if (plan.drumStyle) drumsVoice.setStyle(plan.drumStyle);

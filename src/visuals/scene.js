@@ -34,7 +34,13 @@ export function setRenderSize(width, height, ratio, { fit = false } = {}) {
   for (const fn of resizeHandlers) fn();
 }
 
-const fitWindow = () => setRenderSize(window.innerWidth, window.innerHeight, Math.min(window.devicePixelRatio, 2));
+// `most`: pixels, at most, that the live view is drawn with, the page scaling it up to
+// fit. AUTO lowers it where its effects are too much for the machine (see auto.js).
+export const detail = { most: Infinity };
+export function fitWindow() {
+  const { innerWidth: w, innerHeight: h } = window;
+  setRenderSize(w, h, Math.min(window.devicePixelRatio, 2, Math.sqrt(detail.most / (w * h))));
+}
 fitWindow();
 
 // ─── Resize — debounced, handles orientation change ───────────────────────────

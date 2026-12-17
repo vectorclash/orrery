@@ -51,7 +51,7 @@ const copy = new FullScreenQuad(new THREE.ShaderMaterial({
 copy.material.uniforms.tDiffuse.value = frame.texture;
 
 const TURN = 0.05, SWEEP = -0.12; // radians a second
-const PUNCH = 0.1, TWIST = 1.2, RIPPLE = 0.03, GLIDE = 0.5, DISSOLVE = 1.5; // seconds
+const PUNCH = 0.1, TWIST = 1.2, RIPPLE = 0.03, GLIDE = 0.5, DISSOLVE = 1.5, SHOW = 0.6; // seconds
 const kaleido = new FullScreenQuad(new THREE.ShaderMaterial({
   uniforms: {
     tDiffuse: { value: frame.texture },
@@ -64,11 +64,12 @@ const kaleido = new FullScreenQuad(new THREE.ShaderMaterial({
     wedgesWas: { value: 6 }, // segments before the last change
     wedges:    { value: 6 },
     dissolve:  { value: 1 }, // 0…1 from the old count to the new
+    shown:     { value: 0 }, // 0…1 from the orrery as it is to the pattern
   },
   vertexShader: CopyShader.vertexShader,
   fragmentShader: /* glsl */`
     uniform sampler2D tDiffuse;
-    uniform float aspect, angle, sweep, zoom, ripple, phase, wedgesWas, wedges, dissolve;
+    uniform float aspect, angle, sweep, zoom, ripple, phase, wedgesWas, wedges, dissolve, shown;
     varying vec2 vUv;
     vec4 fold(vec2 p, float r, float n) {
       float wedge = 6.28318531 / n;
@@ -84,6 +85,7 @@ const kaleido = new FullScreenQuad(new THREE.ShaderMaterial({
       r *= zoom * (1.0 + ripple * sin(r * 40.0 - phase));
       vec4 c = fold(p, r, wedges);
       if (dissolve < 1.0) c = mix(fold(p, r, wedgesWas), c, smoothstep(0.0, 1.0, dissolve));
+      if (shown < 1.0) c = mix(texture2D(tDiffuse, vUv), c, smoothstep(0.0, 1.0, shown));
       gl_FragColor = c;
     }`,
   depthTest: false,
@@ -102,8 +104,11 @@ resizeHandlers.push(resize);
 
 // `chain`: a video's post-processing (see video/fx.js), which takes over from
 // the bloom: given `drawScene` and `addBloom` below, it makes the frame and
-// draws it to the screen. The live view has none.
-export const post = { bloom: true, kaleido: false, chain: null };
+// draws it to the screen. The live view has one only in AUTO (see auto.js).
+export const post = {
+  bloom: true, kaleido: false, chain: null,
+  get folded() { return kaleido.material.uniforms.shown.value > 0; }, // the kaleidoscope still showing, if only just
+};
 
 // The scene, drawn to the screen and copied into `frame` (see above).
 export function drawScene() {
@@ -135,13 +140,17 @@ export function render(dt) {
   }
   u.dissolve.value = Math.min(1, u.dissolve.value + dt / DISSOLVE);
 
+  // Turned on or off, the pattern dissolves in and out.
+  u.shown.value = Math.min(1, Math.max(0, u.shown.value + (post.kaleido ? dt : -dt) / SHOW));
+  const folded = u.shown.value > 0;
+
   if (post.chain) return post.chain.render(dt);
-  if (!post.bloom && !post.kaleido) return renderer.render(scene, camera);
+  if (!post.bloom && !folded) return renderer.render(scene, camera);
 
   drawScene();
   addBloom(dt);
   renderer.setRenderTarget(null);
-  if (!post.kaleido) return copy.render(renderer);
+  if (!folded) return copy.render(renderer);
 
   const { hits } = music;
   u.angle.value = (u.angle.value + (TURN + TWIST * hits.snare) * dt) % (Math.PI * 2);

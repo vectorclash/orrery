@@ -32,6 +32,7 @@ import { newSeed } from './random.js';
 import { showPending, clearPending } from './pending.js';
 import { encodeConfig, decodeConfig, planFromConfig, linkForPlan, ALL_INST_KEYS } from './share.js';
 import { startAnimation } from './visuals/animate.js';
+import { show, onHold } from './show.js';
 import { seePlan } from './visuals/stars.js';
 import { post } from './visuals/post.js';
 import { mirrors, useSymmetry } from './visuals/mirrors.js';
@@ -1002,23 +1003,44 @@ panelHideBtn.addEventListener('click', () => {
 // ─── Kaleidoscope ─────────────────────────────────────────────────────────────
 // A view setting, the same in both modes and remembered between visits; share
 // links describe the music, so they leave it out.
-function setKaleido(on) {
-  post.kaleido = on;
-  kaleidoBtn.classList.toggle('active', on);
-  kaleidoBtn.setAttribute('aria-pressed', String(on));
-  localStorage.setItem('orrery.kaleido', on ? 'on' : 'off');
+// The button goes round them: off, the kaleidoscope, and AUTO, a music video directed as
+// the song plays (see visuals/auto.js, which is only loaded the first time it's on).
+const VISUALS = ['off', 'on', 'auto'];
+const VISUAL_NAMES = { off: 'OFF', on: 'KALEIDOSCOPE', auto: 'AUTO' };
+const visualLabel = document.getElementById('visual-label');
+let visual = null, autoView = null, labelTimer;
+function setVisual(v) {
+  visual = VISUALS.includes(v) ? v : 'off';
+  post.kaleido = visual === 'on';
+  if (visual === 'auto') autoView ??= import('./visuals/auto.js').then(m => m.auto);
+  autoView?.then(a => a.set(visual === 'auto'))
+    .catch(err => { console.error(err); autoView = null; if (visual === 'auto') setVisual('off'); });
+  kaleidoBtn.classList.toggle('active', visual !== 'off');
+  kaleidoBtn.classList.toggle('auto', visual === 'auto');
+  kaleidoBtn.setAttribute('aria-pressed', String(visual !== 'off'));
+  kaleidoBtn.setAttribute('aria-label', `Visuals: ${VISUAL_NAMES[visual].toLowerCase()}`);
+  localStorage.setItem('orrery.kaleido', visual);
 }
-setKaleido(localStorage.getItem('orrery.kaleido') === 'on');
-kaleidoBtn.addEventListener('click', () => setKaleido(!post.kaleido));
+function nextVisual() {
+  setVisual(VISUALS[(VISUALS.indexOf(visual) + 1) % VISUALS.length]);
+  visualLabel.textContent = VISUAL_NAMES[visual];
+  visualLabel.classList.add('shown');
+  clearTimeout(labelTimer);
+  labelTimer = setTimeout(() => visualLabel.classList.remove('shown'), 1400);
+}
+setVisual(localStorage.getItem('orrery.kaleido'));
+// Held down, the scene alone (see show.js); pressed, the next of them.
+onHold(kaleidoBtn, () => show.start(), nextVisual);
 
 // ─── Keys ─────────────────────────────────────────────────────────────────────
-// B toggles bloom, K the kaleidoscope, M the 3D mirrors (no button: an extra),
-// and 1–3 choose the mirrors' symmetry.
+// B toggles bloom, K goes round the visuals as the button does, F is the scene alone,
+// full screen, M the 3D mirrors (no button: an extra), and 1–3 choose the mirrors' symmetry.
 window.addEventListener('keydown', e => {
   if (e.metaKey || e.ctrlKey || e.altKey || e.target.closest?.('input, select, textarea')) return;
   const key = e.key.toLowerCase();
   if (key === 'b') post.bloom = !post.bloom;
-  if (key === 'k') setKaleido(!post.kaleido);
+  if (key === 'k' && !e.repeat) nextVisual();
+  if (key === 'f' && !e.repeat) { if (show.on) show.stop(); else show.start(); }
   if (key === 'm') mirrors.on = !mirrors.on;
   if (mirrors.on && ['1', '2', '3'].includes(key)) useSymmetry(+key - 1);
 });
@@ -2816,6 +2838,7 @@ function stopManualPlayback() {
 // same song, the same bar, the drone still held.
 function pauseAudio() {
   paused = true;
+  silenced = false; // (the browser's doing, pauseIfSilenced says so after)
   muteAudio(PAUSE_FADE);
   const ctx = audio.ctx;
   // Not until the fade has reached the speakers, so it doesn't click and the
@@ -2850,7 +2873,7 @@ function resumeAudio() {
   return resuming ??= (async () => {
     const ctx = audio.ctx;
     if (!await startAudio()) return false;
-    paused = false;
+    paused = silenced = false;
     if (audio.ctx !== ctx) resumeSession(audio.ctx.currentTime + START_DELAY);
     return true;
   })().finally(() => { resuming = null; });
@@ -2872,6 +2895,22 @@ function pauseIfSilenced() {
   if (paused || !audioStopped()) return;
   if (infiniteRunning) pauseInfinite();
   if (manualPlaying)   pauseManual();
+  silenced = true;
+  if (show.on) carryOn();
+}
+
+// With the scene alone (see show.js) there are no controls to see it's paused by, and a
+// room waiting: a speaker unplugged and back, or a projector taking the sound over, and
+// it plays on by itself. Tried again every few seconds, until it does or someone's here.
+// Paused by a person, it stays paused.
+let silenced = false, carrying = null;
+function carryOn(after = 800) {
+  clearTimeout(carrying);
+  carrying = setTimeout(() => {
+    if (!silenced || !paused || !show.on) return;
+    startBtn.click();
+    carryOn(5000);
+  }, after);
 }
 
 // Leaving the page (a reload, a link) while it plays: the same, or the next
