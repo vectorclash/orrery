@@ -101,16 +101,20 @@ export function transcribe(plan, sec, log) {
   };
 }
 
+// A written line over its chords, as the same data.
+export const hookOfLine = (line, chords) => ({
+  chords,
+  beats: line?.beats ?? 16,
+  notes: line?.notes.length ? line.notes.map(n => [Math.round(n.at * 4), Math.max(1, Math.round(n.len * 4)), n.deg]) : null,
+});
+
 // A written song's hook, as the same data: to keep it when another genre would write
 // another. A sliding note's slide, its `alt`, was its genre's accent, and stays there.
 export function hookOfWritten(song) {
   const sec = hookSection(song);
   if (!sec) return null;
-  const { line } = sec;
   return {
-    chords: sec.prog,
-    beats: line?.beats ?? 16,
-    notes: line?.notes.length ? line.notes.map(n => [Math.round(n.at * 4), Math.max(1, Math.round(n.len * 4)), n.deg]) : null,
+    ...hookOfLine(sec.line, sec.prog),
     // A hook in another meter is played in it (see meterFor in song.js).
     ...(song.meter && song.meter.name !== '4/4' ? { meter: song.meter.name } : {}),
   };

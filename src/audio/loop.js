@@ -18,7 +18,9 @@
 // Edit, in the export renderer, and in a page opening a link.
 import { SCALE_NAMES } from '../state.js';
 import { seeded, hashSeed, within } from '../random.js';
-import { freeForm } from './language.js';
+import { freeForm, languageOf, intervalsFor } from './language.js';
+import { writeMotif, lineOver } from './hook.js';
+import { withMeter, FOUR } from './meter.js';
 import { buildForm } from './harmony.js';
 import { parseChord } from './chords.js';
 
@@ -80,6 +82,21 @@ export function loopShape(plan) {
   const chords = chordsOf(seed, st);
   const { bars, tempo } = fit(length, st.tempo, chords, st.chordBeats || 4);
   return { seed, seconds: length, bars, beats: bars * BAR, tempo, prog: chords.prog, colours: chords.colours };
+}
+
+// The line a loop writes for its chords, from stream `r`, with feel `st`: it has no song
+// to write it one.
+export function loopLine(r, st, tokens) {
+  const scale = SCALE_NAMES[st.scaleIdx], cb = st.chordBeats || 4;
+  const motif = writeMotif(r, languageOf(st.language), tokens, scale, cb, st.harmonyLock, { spoken: intervalsFor(st.language, st.composer) });
+  return lineOver(motif, tokens, scale, cb);
+}
+
+// A loop's line without playing it: what its first pass will write (see enterPass in
+// scheduler.js, whose streams are the loop's own). Null for composer 1's, which has none.
+export function lineOfLoop(plan) {
+  if ((plan.state.composer ?? 1) < 2) return null;
+  return withMeter(FOUR, () => loopLine(seeded(hashSeed(plan.loop.seed, 'loop', 'writing')), plan.state, loopShape(plan).prog));
 }
 
 // Two shapes that play the same.

@@ -112,11 +112,55 @@ function spokenContour(r, n, { moves }) {
   return steps;
 }
 
+// ─── A rhythm of its own (composer 5) ─────────────────────────────────────────
+// A language has seven or eight rhythms to a bar, so a listener in one genre kept
+// meeting them: one amapiano song in six opened on the 3-3-2 of the song that language
+// was written from, and of twenty songs two would most likely have passed for one tune.
+// The rhythms say what the genre is, so they stay where a hook's comes from, but it's
+// changed on the way, up to twice: turned to start from another of its beats, two notes
+// tied, one split, one left out. What's left is a relation of the genre's rhythm, and
+// the score still throws out what doesn't sing.
+function varied(r, cell) {
+  const played = c => c.filter(x => x > 0).length;
+  const least = Math.min(3, played(cell));
+  let out = [...cell];
+  // A change that can't be made where it fell is tried somewhere else.
+  for (let left = pickOf(r, [0, 1, 1, 2, 2, 2]), tries = 0; left > 0 && tries < 12; tries++) {
+    const c = [...out], i = Math.floor(r() * c.length), how = r();
+    const len = Math.abs(c[i]), after = Math.abs(c[i + 1] ?? 99);
+    if (how < 0.25) {
+      // By whole beats only: turned by less, a rhythm off the beat is another genre's, on it.
+      if (c.slice(0, i).reduce((sum, d) => sum + Math.abs(d), 0) % 4) continue;
+      c.push(...c.splice(0, i));
+    } else if (how < 0.5) {
+      if (c[i] > 0 && len + after <= 8) c.splice(i, 2, len + after);
+    } else if (how < 0.8) {
+      const parts = len === 3 ? [[1, 2], [2, 1]] : len >= 8 ? [[len - 2, 2], [len / 2, len / 2], [len - 4, 4]] : len >= 4 ? [[len - 2, 2], [2, len - 2]] : null;
+      if (c[i] > 0 && parts) c.splice(i, 1, ...pickOf(r, parts));
+    } else if (c[i] > 0) c[i] = -len;
+    if (played(c) < least || c.join() === out.join()) continue;
+    out = c;
+    left--;
+  }
+  return out;
+}
+
+// The bars a composer 5 motif goes round in. More of its riffs take two bars, a figure
+// and its answer: the same one changed, or another.
+function variedCells(r, palette, riff, cad) {
+  const kinds = [...new Set(palette)]; // a rhythm listed twice no longer comes up twice as often
+  const a = varied(r, CELLS[pickOf(r, kinds)]);
+  const b = r() < 0.5 ? varied(r, a) : varied(r, CELLS[pickOf(r, kinds)]);
+  return riff
+    ? pickOf(r, [[a], [a, b], [a, b], [a, b], [a, a, a, b]])
+    : pickOf(r, [[a, a, b, cad], [a, b, a, cad], [a, a, a, cad]]);
+}
+
 function drawMotif(r, palette, kind, lock, centres, spoken = null) {
   const a = CELLS[pickOf(r, palette)], b = CELLS[pickOf(r, palette)];
   const cad = pickOf(r, CADENCES);
   const riff = kind === 'riff';
-  const cells = riff
+  const cells = spoken?.varies ? variedCells(r, palette, riff, cad) : riff
     ? pickOf(r, [[a], [a], [a, a, a, b], [a, b]])
     : pickOf(r, [[a, a, b, cad], [a, b, a, cad], [a, a, a, cad]]);
   const n = Math.max(...cells.map(c => c.filter(x => x > 0).length));
@@ -282,7 +326,7 @@ function finished(line, tl, scaleName) {
 // top of the range. So it's a sanity check, not proof: what it reliably does is throw
 // out the dull and the unsingable. Plenty of lines clear it, and the draw picks among
 // them, which is what keeps one song's hook from sounding like the next one's.
-function score(line, tl, scaleName, aim) {
+function score(line, tl, scaleName, aim, cells) {
   const { notes } = line;
   if (notes.length < 2) return -9;
   const st = notes.map(n => pitchOf(n, tl, scaleName));
@@ -363,9 +407,13 @@ function score(line, tl, scaleName, aim) {
   // through the others, however the chord tones pull it. A sung line is meant to move.
   if (aim.shape && firsts.length > 1) {
     const steps = b => b.slice(1).map(i => notes[i].deg - notes[i - 1].deg);
-    const [one, ...rest] = bars.filter(Boolean).map(steps);
+    const shapes = bars.filter(Boolean).map(steps);
     let same = 0, all = 0;
-    for (const other of rest) {
+    for (let k = 1; k < shapes.length; k++) {
+      // Composer 5's two-bar figure: each bar is held to the first with its own rhythm.
+      const first = aim.varies ? cells.indexOf(cells[k % cells.length]) : 0;
+      if (first === k) continue;
+      const one = shapes[first], other = shapes[k];
       const n = Math.max(one.length, other.length);
       all += n;
       for (let i = 0; i < n; i++) if (one[i] === other[i]) same++;
@@ -379,7 +427,10 @@ function score(line, tl, scaleName, aim) {
 // The best of many motifs for this loop in this language. The score's ties are
 // broken by a little of the draw, so two songs on one loop don't converge on one
 // tune: there are far more good lines than one best one.
-export function writeMotif(r, lang, tokens, scaleName, cb, lock, { kind, palette, centres = [2, 4, 4, 7], spoken = null } = {}) {
+export function writeMotif(r, lang, tokens, scaleName, cb, lock, { kind, palette, centres, spoken = null } = {}) {
+  // Where a line sits in the scale. Composer 5's starts anywhere the chord lets it; the
+  // others' mostly on the fifth.
+  centres ??= spoken?.varies ? [1, 2, 4, 5, 7] : [2, 4, 4, 7];
   const k = kind ?? weighted(r, lang.hook.kinds);
   const cells = palette ?? (k === 'riff' ? lang.hook.riff : lang.hook.topline);
   const tl = timeline(tokens, scaleName, cb);
@@ -387,7 +438,7 @@ export function writeMotif(r, lang, tokens, scaleName, cb, lock, { kind, palette
   let best = null, bestScore = -Infinity;
   for (let i = 0; i < TRIES; i++) {
     const m = drawMotif(r, cells, k, lock, centres, spoken);
-    const s = score(realise(m, tokens, scaleName, cb), tl, scaleName, aim) + r() * 0.6;
+    const s = score(realise(m, tokens, scaleName, cb), tl, scaleName, aim, m.cells) + r() * 0.6;
     if (s > bestScore) { bestScore = s; best = m; }
   }
   return best;

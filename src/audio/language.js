@@ -476,7 +476,8 @@ export function intervalsFor(name, composer) {
   if (composer < 3) return null;
   const spoken = INTERVALS[name] ?? INTERVALS.ANY;
   if (composer < 4) return spoken;
-  return { ...spoken, strict: true, approach: OUTSIDE[name] === 'free' ? spoken.approach : 0 };
+  // Composer 5 also varies the rhythms it's given (see `varied` in hook.js).
+  return { ...spoken, strict: true, approach: OUTSIDE[name] === 'free' ? spoken.approach : 0, ...(composer >= 5 ? { varies: true } : {}) };
 }
 
 // ─── Revisions (composer 4) ───────────────────────────────────────────────────

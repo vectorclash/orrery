@@ -4,6 +4,7 @@ import { createVoice } from '../transport.js';
 import { logNote } from '../notes.js';
 import { harmony, bassRoot } from '../harmony.js';
 import { song } from '../song.js';
+import { seeded, hashSeed, baseSeed } from '../../random.js';
 import { osc, gain, filter, perc, ahr, lfo, pluckBuffer, playBuffer, shaper, settle } from '../synth.js';
 import { triangleWave, chipOsc, FPS } from '../chiptune.js';
 import { meter, isFour, barBeats, barIndex, barStart, inBar, step16, heldFor, toPulse } from '../meter.js';
@@ -393,6 +394,71 @@ const LOG_PATTERNS = [
   '....R-..R.O.R---',
   'R-....7-..R-..O-',
 ];
+// Composer 5 writes the log drum instead of choosing it. It's as much an amapiano song's
+// tune as its hook is, and with nine patterns for every song there was, any two songs
+// with one most likely shared a riff somewhere. So a song has a riff of its own, two
+// bars long, from its seed: hits two to four sixteenths apart, mostly off the beat, on
+// the root, its octave, the fifth and now and then the seventh, about as many as the
+// patterns above have, with the second bar answering the first and leading into the next
+// chord. The letters are the patterns'.
+const LOG_STARTS = [0, 0, 0, 0, 2, 2, 3, 3, 4];
+const LOG_GAPS   = [2, 2, 3, 3, 3, 4, 4, 5, 6];
+const LOG_NOTES  = ['R', 'R', 'R', 'R', 'R', 'R', 'R', 'R', 'O', 'O', 'O', 'F', 'F', '7'];
+function writeLog(r) {
+  const of = a => a[Math.floor(r() * a.length)];
+  // Hits from step `at` to the end of the bar: [step, letter].
+  const hits = at => {
+    const out = [];
+    for (; at < 16; at += of(LOG_GAPS)) out.push([at, of(LOG_NOTES)]);
+    return out;
+  };
+  const sound = bar => bar.length >= 4 && bar.length <= 6 && bar.filter(([, c]) => c === 'R').length >= 2
+    && bar.some(([at]) => at % 4) && bar.some(([, c]) => c !== 'R')
+    && bar.every(([, c], i) => c === 'R' || c !== bar[i - 1]?.[1]); // it leaves the root and comes back
+  const draw = make => { let bar; for (let i = 0; i < 40; i++) if (sound(bar = make())) break; return bar; };
+  const one = draw(() => { const bar = hits(of(LOG_STARTS)); bar[0][1] = 'R'; return bar; });
+  // The answer: the first bar up to somewhere past its middle, then its own way out.
+  const turn = of([6, 8, 8, 10]);
+  const two = r() < 0.75
+    ? draw(() => { const kept = one.filter(([at]) => at < turn); return [...kept, ...hits((kept.at(-1)?.[0] ?? -2) + of(LOG_GAPS))]; })
+    : draw(() => hits(of(LOG_STARTS)));
+  if (two.at(-1)[0] >= 12 && r() < 0.6) two.at(-1)[1] = 'A';
+  const held = new Map(), all = [...one, ...two.map(([at, c]) => [at + 16, c])];
+  all.forEach(([at], i) => {
+    const gap = (all[i + 1]?.[0] ?? 32) - at;
+    if (gap >= 3 && r() < 0.5) held.set(at, gap - (r() < 0.5 ? 1 : 0));
+  });
+  const out = new Array(32).fill('.');
+  for (const [at, c] of all) {
+    out[at] = c;
+    for (let k = 1; k < (held.get(at) ?? 1) && (at + k) % 16; k++) out[at + k] = '-';
+  }
+  return out.join('');
+}
+// Two hits in the first bar and one in the second left out, never the one it starts on.
+function thinLog(r, riff) {
+  const out = [...riff];
+  for (const [bar, n] of [[0, 2], [1, 1]]) {
+    for (let k = 0; k < n; k++) {
+      const at = out.map((c, i) => i).filter(i => i >> 4 === bar && i % 16 && !'.-'.includes(out[i]));
+      if (at.length < 3) break;
+      let i = at[Math.floor(r() * at.length)];
+      out[i++] = '.';
+      while (out[i] === '-') out[i++] = '.';
+    }
+  }
+  return out.join('');
+}
+// What this section plays: the riff where the hook is, the riff or a thinner one
+// elsewhere, as the hook itself goes. The same every time that kind of section comes.
+function logFor(sec) {
+  const riff = writeLog(seeded(hashSeed(baseSeed(), 'log')));
+  if (!sec || sec.hook || sec.build?.tease) return riff;
+  const r = seeded(hashSeed(baseSeed(), 'log', sec.kind));
+  return r() < 0.4 ? riff : thinLog(r, riff);
+}
+let logRiff = null; // this section's, worked out when it first plays
+
 // Wobble (dubstep): the bass is the lead, and it talks. Not a pattern of notes but a
 // four-bar phrase of sounds (see dubBass): each event is { len (sixteenths), code (the
 // note, as the patterns' letters), sound, rate (the wobble, in cycles a beat: 1 a slow
@@ -1199,6 +1265,11 @@ function play(t, b) {
     return 0.25;
   }
 
+  if (style === 'log' && state.composer >= 5) {
+    logRiff ??= logFor(sec);
+    return figureStep(logRiff, t, b, pos, (at, midi, sec) => logDrum(at, midi, sec));
+  }
+
   if (GROOVE_STYLES.includes(style)) {
     // A groove style chosen mid-bar, while playing, hasn't reached the bar line that
     // draws its pattern. Without this it throws on every tick until it does, and takes
@@ -1283,7 +1354,7 @@ function play(t, b) {
 
 const voice = createVoice('bass', play, {
   onReset: () => {
-    prev = null; curBar = -1; groovePattern = null; held808 = null; dubSeq = null;
+    prev = null; curBar = -1; groovePattern = null; logRiff = null; held808 = null; dubSeq = null;
     // Only a dance style draws here, so a classic style's sequence of draws is untouched.
     if (FIRST_DANCE_STYLES.includes(style)) { acidSeq = makeAcid(); acidWave = random() < 0.7 ? 'sawtooth' : 'square'; }
   },
@@ -1298,6 +1369,7 @@ export const bassVoice = {
   // plays the same every time.
   newSection() {
     dubSeq = null; // drawn when it next plays, from the section's stream
+    logRiff = null;
     voice.draw(() => {
       if (state.composer >= 2) { figure = pick(figuresFor(state.language)); figureFor = state.language; } else cell = pick(PLUCK_RHYTHMS);
       if (state.composer >= 2) { synthFigure = pick(synthFiguresFor(state.language)); synthFor = state.language; } else pattern = pick(SYNTH_PATTERNS);

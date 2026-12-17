@@ -65,8 +65,10 @@ export function rhythmChance(r, chance) {
   return state.rhythm === 'cross' || (state.rhythm !== 'plain' && r < chance);
 }
 
-// What new music is written with: the NEW in Edit mode's COMPOSER switch.
-export const LATEST_COMPOSER = 4;
+// What new music is written with: the LATEST in Edit mode's COMPOSER switch. A link keeps
+// the composer that wrote it, so a change to what's written takes a new number (up to 7:
+// links have three bits for it).
+export const LATEST_COMPOSER = 5;
 
 // ─── Scheduler constants ──────────────────────────────────────────────────────
 export const LOOKAHEAD = 0.12; // seconds

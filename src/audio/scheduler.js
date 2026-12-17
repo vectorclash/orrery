@@ -8,9 +8,7 @@ import { ensemble } from './phrase.js';
 import { song, composeSong, arrange, shortestOf } from './song.js';
 import { barBeats, barOrigin } from './meter.js';
 import { lines } from './lines.js';
-import { languageOf, intervalsFor } from './language.js';
-import { writeMotif, lineOver } from './hook.js';
-import { loopShape, sameShape, BAR } from './loop.js';
+import { loopShape, sameShape, loopLine, BAR } from './loop.js';
 import { fxVoice } from './voices/fx.js';
 
 import { bassVoice }     from './voices/bass.js';
@@ -140,10 +138,7 @@ export function setActiveVoices(voices) {
 // and whoever can carry it has it, from beat `at`.
 function writeFreeLine(at) {
   if (state.composer < 2 || song.current) return;
-  const w = harmony.written;
-  const name = SCALE_NAMES[state.scaleIdx];
-  const motif = writeMotif(stream('writing'), languageOf(state.language), w.tokens, name, state.chordBeats || 4, state.harmonyLock, { spoken: intervalsFor(state.language, state.composer) });
-  lines.setFree(lineOver(motif, w.tokens, name, state.chordBeats || 4), at, activeVoices.map(v => v.name), state.language);
+  lines.setFree(loopLine(stream('writing'), state, harmony.written.tokens), at, activeVoices.map(v => v.name), state.language);
 }
 
 // ─── Session ──────────────────────────────────────────────────────────────────

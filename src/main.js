@@ -17,12 +17,13 @@ import {
   songFor, shortestFor, songOver, resumeSession, setSongFeel, rearrangeSong, setSongLevels,
   loop, setLoop, setPlanVoices, loopPosition, queueLoop, holdLoop, loopDue, nextBar,
 } from './audio/scheduler.js';
-import { loopShape } from './audio/loop.js';
+import { loopShape, lineOfLoop } from './audio/loop.js';
 import { transport } from './audio/transport.js';
 import { song, songSeconds, formFor, shortestSong } from './audio/song.js';
 import { LANGUAGE_NAMES, voicesOf } from './audio/language.js';
 import { isAir, carriersIn } from './audio/lines.js';
-import { hookOfWritten, hookSection, transcribe } from './audio/transcribe.js';
+import { hookOfWritten, hookOfLine, hookSection, transcribe } from './audio/transcribe.js';
+import { alike } from './audio/alike.js';
 import { library } from './library.js';
 import { cloud } from './sync.js';
 import { GENRES, genreOfKit } from './genres.js';
@@ -461,7 +462,9 @@ function latestComposer() {
 }
 
 function applyGenre(g, { vary = false, keeping = {}, guests = false } = {}) {
-  latestComposer();
+  // The genre it's already in, pressed again for another kit, isn't another song: that
+  // keeps its composer, and so its hook.
+  if (g.name !== state.language) latestComposer();
   applyFeel({ ...genreFeel(g, vary), ...keeping });
   setInstruments(guests ? crossKit(g) : rollKit(g));
   setGenreHighlight(genreButtons.get(g));
@@ -487,6 +490,7 @@ function remix(g) {
   if (!manualHook?.notes) manualHook = hookOfWritten(songFor(manualPlan()));
   manualSongSeed = newSeed();
   manualWriting = null;
+  latestComposer();
   applyGenre(g, { keeping });
   showLength();
 }
@@ -1294,13 +1298,15 @@ function stopInfinite() {
 
 // A new song from a genre's kit and a varied feel. What keeps a playlist from
 // sounding samey is partly what it just played: not one of the last few genres, if
-// it can help it not the same mode as the last song, and not a chord loop it has
-// played lately. A few tries at that, then it takes what it has.
+// it can help it not the same mode as the last song, not a chord loop it has played
+// lately, and above all not a hook close to one it has played lately (see alike.js). A
+// few tries at that, then it takes the best it had.
 const RECENT_GENRES = 4;
 const RECENT_LOOPS  = 8;
 const INFINITE_CROSSED = 0.35; // songs whose kit has guests from other genres (crossKit)
 const recentGenres = [];
 const recentLoops  = [];
+const RECENT_HOOKS  = 24;
 const heldBy = s => s.sections.find(x => x.hook)?.prog.join(' ') ?? '';
 
 // A genre of those chosen, not one played lately (see above).
@@ -1316,14 +1322,35 @@ function freshGenre() {
 const streamFeel = g => ({ octaveShift: 0, ...genreFeel(g, true), composer: LATEST_COMPOSER, rhythm: 'auto' });
 const streamKit = () => (Math.random() < INFINITE_CROSSED ? crossKit : rollKit);
 
+// The hooks of the last songs heard, or loops: read from their links, so they reach back
+// past a reload, as the history does. Kept once read.
+const hooksRead = new Map(); // link → hook, or null without one written down
+const hookIn = plan => {
+  const line = plan.loop ? lineOfLoop(plan) : null;
+  return plan.loop ? line && hookOfLine(line, null) : hookOfWritten(songFor(plan));
+};
+function recentHooks(kind) {
+  const links = historyOf(kind).slice(-RECENT_HOOKS).map(e => e.link);
+  for (const link of hooksRead.keys()) if (!links.includes(link)) hooksRead.delete(link);
+  for (const entry of historyOf(kind).slice(-RECENT_HOOKS)) {
+    if (hooksRead.has(entry.link)) continue;
+    const plan = planOf(entry);
+    hooksRead.set(entry.link, plan && hookIn(plan));
+  }
+  return links.map(l => hooksRead.get(l)).filter(Boolean);
+}
+
 function composeInfiniteSong() {
   const g = freshGenre();
   const kit = streamKit();
-  let plan = null, loop = '';
-  for (let tries = 0; tries < 8; tries++) {
-    plan = planFromKeys(streamFeel(g), kit(g, true), newSeed());
-    loop = heldBy(songFor(plan));
-    if (plan.state.scaleIdx !== streamPlan?.state.scaleIdx && !recentLoops.includes(loop)) break;
+  const heard = recentHooks('songs');
+  let plan = null, loop = '', least = Infinity;
+  for (let tries = 0; tries < 8 && least > 0; tries++) {
+    const p = planFromKeys(streamFeel(g), kit(g, true), newSeed());
+    const held = heldBy(songFor(p)), hook = hookIn(p);
+    const stale = (heard.some(h => alike(h, hook)) ? 4 : 0) + (recentLoops.includes(held) ? 2 : 0)
+      + (p.state.scaleIdx === streamPlan?.state.scaleIdx ? 1 : 0);
+    if (stale < least) { plan = p; loop = held; least = stale; }
   }
   recentLoops.push(loop);
   if (recentLoops.length > RECENT_LOOPS) recentLoops.shift();
@@ -1338,6 +1365,8 @@ function composeInfiniteLoop() {
   const g = freshGenre();
   const { song: { seed }, ...plan } = planFromKeys(streamFeel(g), streamKit()(g, true), newSeed());
   plan.loop = { seed, length: pick(LOOP_LENGTHS) };
+  const heard = recentHooks('loops');
+  for (let tries = 0; tries < 8 && heard.some(h => alike(h, hookIn(plan))); tries++) plan.loop.seed = newSeed();
   plan.genre = g.name;
   return planOf(entryFor(plan));
 }
@@ -2899,14 +2928,14 @@ const editBack = []; // the takes NEXT moved on from, latest last
 function takeOf() {
   return manualForm === 'song'
     ? { form: 'song', seed: manualSongSeed, writing: manualWriting, hook: manualHook, composer: state.composer }
-    : { form: 'loop', seed: manualLoopSeed };
+    : { form: 'loop', seed: manualLoopSeed, composer: state.composer };
 }
 function newTake(play, btn = null) {
   editBack.push(takeOf());
   if (editBack.length > 50) editBack.shift();
+  latestComposer();
   if (manualForm === 'loop') manualLoopSeed = newSeed();
   else {
-    latestComposer();
     manualSongSeed = newSeed();
     manualWriting = null;
     manualHook = null;
@@ -2924,9 +2953,9 @@ function takeBack(btn) {
     if (take.form === 'loop') manualLoopSeed = take.seed;
     else {
       ({ seed: manualSongSeed, writing: manualWriting, hook: manualHook } = take);
-      state.composer = take.composer;
-      showComposer();
     }
+    state.composer = take.composer;
+    showComposer();
     showLength();
   }
   showPending(btn);
@@ -3211,10 +3240,14 @@ formBtns.forEach(b => b.addEventListener('click', () => {
 // NEW: another from the same settings, as NEXT makes, playing if the music was.
 newSongBtn.addEventListener('click', () => newTake(manualPlaying && !paused, newSongBtn));
 // The other composer, same settings and same seed: from the top, to compare them.
+let setAside = null; // which of the later composers ORIGINAL was pressed from, and on what
 composerBtns.forEach(b => b.addEventListener('click', () => {
   const wanted = b.dataset.composer === 'new';
   if (wanted === state.composer >= 2) return;
-  state.composer = wanted ? LATEST_COMPOSER : 1;
+  // Back from ORIGINAL, a song or loop has the composer it came with, not a newer one.
+  const seeds = `${manualSongSeed} ${manualLoopSeed}`;
+  if (!wanted) setAside = { seeds, composer: state.composer };
+  state.composer = !wanted ? 1 : setAside?.seeds === seeds ? setAside.composer : LATEST_COMPOSER;
   if (wanted && state.language === 'ANY') state.language = genreOfKit(manualPlan())?.name ?? 'ANY';
   showComposer();
   showLength();
