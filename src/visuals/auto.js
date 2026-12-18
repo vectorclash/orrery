@@ -13,16 +13,22 @@ import { planVideo, directScene, direct, rebaseDirector, blendPose, ease, styleF
 // ─── AUTO: the music video, live ──────────────────────────────────────────────
 // The video maker's director (video/director.js), directing the live view: the camera
 // and the looks, following each song's sections as it plays. Simpler than the studio's:
-// three looks, the orrery as it is, the kaleidoscope and the 3D mirrors, and the warp's
-// streaks as the camera flies in (LOOK_AS), and of the effects only the moments a drop
+// the orrery as it is, the kaleidoscope, the 2D mirror, the squares, hexagons and
+// triangles, the 3D mirrors, and the warp's streaks as the camera flies in (LOOK_AS),
+// and of the effects only the moments a drop
 // brings -- a flash, the camera punching in, the world slowing before it (KEEP). The
 // studio's other effects blurred the live picture, and cost the machine more than they
 // gave. A song is
 // composed whole before its first note, so its film can be too: the moment the engine
 // has the next song, that's planned, and it takes over when the song's first beat
 // reaches the speakers. It's the film the studio makes of the same song on AUTO,
-// but for what a room doesn't want: no fade to black between songs (the camera leaves
-// one and arrives at the next), and no widescreen bars.
+// but for what a room doesn't want: no fade to black between songs, no flying off
+// at each one's end to fly in again at the next (an intro is shot as a verse, an
+// outro as a breakdown: see EDGE_AS in director.js), and no widescreen bars. The
+// camera stays in the room, as at a DJ's set, not a film's start and end: out of a
+// song that winds down, the shot and the look go on through the next one's intro,
+// changing only at its first verse or drop; a song that stops dead, or is skipped,
+// is cut from on the next one's first beat (see take).
 //
 // A loop has no sections, so it gets phrases, about eight bars each (sixteen in the
 // styles that glide), a whole number of passes or part of one, taking turns at being a
@@ -40,13 +46,13 @@ const MIX = 1.4;    // seconds to come in or go out
 const ENTER = 3.5;  // seconds the camera takes from one song's last shot to the next one's first
 const SLOW = 0.85;  // how far the world slows in the silence before a drop (1: to a stop)
 const ROUND = ['mid', 'peak', 'low', 'peak', 'break', 'peak'];
+const STRUCK = new Set(['button', 'stop']); // the endings with no winding down (song.js)
 
 const STILL = matchMedia('(prefers-reduced-motion: reduce)');
 
-// The studio's looks as the live view shows them: its tiles as the 3D mirrors, its
-// triangles, shards and mirror as the kaleidoscope, so the two come about as often, and
-// its tunnel as a flight in (the warp).
-const LOOK_AS = { squares: 'mirrors', hexagons: 'mirrors', triangles: 'kaleidoscope', shards: 'kaleidoscope', mirror: 'kaleidoscope', tunnel: 'warp' };
+// The studio's looks as the live view shows them: its shards as the kaleidoscope, and
+// its tunnel as a flight in (the warp); the rest as they are.
+const LOOK_AS = { shards: 'kaleidoscope', tunnel: 'warp' };
 // The effects it has: the warp's streaks, and the flash as a drop lands. (Slow motion is
 // the scene's clock, see before; the punch and shake are the camera's.)
 const KEEP = new Set(['warp', 'flash']);
@@ -130,14 +136,27 @@ function follow() {
     const same = was?.song === now.song && was.count === now.count; // only the tempo moved
     const f = filmOf({ cut: t0, duration: song.current.seconds }, song.current.seed, 0, spb);
     if (same && film) { if (coming.length) coming[coming.length - 1] = f; else take(f, true); }
-    else coming.push(f);
+    else { endAt(coming.at(-1) ?? film, f); coming.push(f); }
     return;
   }
   const beats = loop.current?.beats ?? Infinity;
   // A pass of the loop the phrase being filmed already covers.
   const last = coming.at(-1) ?? film;
   if (was && !was.song && was.loop === now.loop && last?.until > t0 + spb && Math.abs(was.spb - spb) < 1e-6 && was.count !== now.count) return;
-  coming.push(phrase(t0, spb, beats));
+  const f = phrase(t0, spb, beats);
+  endAt(last, f);
+  coming.push(f);
+}
+
+// Film `prev` ends where `f` starts: a shot of it that would start in its last half
+// second never does, the one before held on instead. A skip lands on a bar line, where
+// the old song's next section may start a moment before the new one's heard, and that
+// was a shot of a frame or two before the cut.
+function endAt(prev, f) {
+  if (!prev) return;
+  const end = f.cut - prev.cut, { shots } = prev.plan;
+  const begun = prev === film ? prev.t : -Infinity; // one already showing stays
+  while (shots.length > 1 && shots.at(-1).t0 > end - 0.5 && shots.at(-1).t0 > begun) shots.pop();
 }
 
 let round = 0; // whose turn it is, of ROUND
@@ -162,7 +181,7 @@ const styleOf = () => (STILL.matches ? 'DRIFT' : styleFor(playing.plan));
 
 function filmOf(take, seed, variant, spb) {
   const style = styleOf();
-  const plan = planVideo(take, { style, look: 'song', camera: 'directed', seed, variant, lookAs: LOOK_AS });
+  const plan = planVideo(take, { style, look: 'song', camera: 'directed', seed, variant, lookAs: LOOK_AS, edges: false });
   const of = song.current;
   plan.live = { beatAt: t => t / spb, song: of, enter: 0, dissolve: 0, from: null, through };
   return { plan, style, cut: take.cut, until: take.cut + take.duration, song: of, intensity: intensityFor(playing.plan), t: 0, shot: null };
@@ -177,8 +196,23 @@ function take(f, same = false) {
     if (!same) {
       // From wherever the camera is, still going the way it was going and coming to
       // rest, into the first shot: another song's, or a gliding style's next phrase.
-      // In a style that cuts, a loop's next phrase is a cut, on its bar line.
-      const glide = f.song || film.song ? ENTER : plan.style.glide;
+      // In a style that cuts, a loop's next phrase is a cut, on its bar line. And a
+      // song that was struck off (a button, a stop: see song.js) or skipped is cut
+      // from, on the next one's first beat, the look with it, as the band stopped.
+      const cut = film.song && (STRUCK.has(film.song.ending) || f.cut < film.until - 1);
+      // Otherwise, out of a song that wound down into another's intro, nothing changes
+      // at all: the shot and the look go on through the intro as they were, as a DJ's
+      // mix goes on, and the new song's first change is at its first verse or drop.
+      const first = plan.shots[0], was = film.shot;
+      if (!cut && film.song && first?.sec.role === 'intro' && was) {
+        const d = f.cut - film.cut; // the old film's times in the new one's
+        Object.assign(first, { kind: was.kind, k: was.k, symmetry: was.symmetry, look: was.look, lookFrom: was.lookFrom,
+          t0: was.t0 - d, span: was.span ?? was.t1 - was.t0 });
+        f.shot = was;
+        film = f;
+        return;
+      }
+      const glide = cut ? 0 : f.song || film.song ? ENTER : plan.style.glide;
       if (glide && pose) {
         const p = pose, v = { ...speed }; // as they are now
         const on = (k, s) => p[k] + v[k] * (1 - Math.exp(-s));
@@ -189,7 +223,7 @@ function take(f, same = false) {
           return { r: on('r', x), a: on('a', x), y: on('y', x), ty: on('ty', x), fov: on('fov', x), roll: on('roll', x), top: p.top };
         };
       }
-      if (plan.shots.length) plan.shots[0].lookFrom = film.shot?.look ?? 'orrery';
+      if (plan.shots.length) plan.shots[0].lookFrom = cut ? plan.shots[0].look : film.shot?.look ?? 'orrery';
     }
   }
   f.shot = film?.shot ?? null;

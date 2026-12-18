@@ -158,6 +158,11 @@ const SHOTS = {
   // The WARP look's: flying in at the planet from far off, the whole shot, slowing as it comes.
   fly:   (s, d, k) => { const x = Math.min(1, s / d), u = 1 - (1 - x) ** 1.5; return { r: 20 - 14 * u, a: k.az + k.dir * 0.04 * s, y: 2.6 - 1.4 * u, ty: 0, fov: 56 + 6 * u, roll: 0 }; },
 };
+// Without the edges (options.edges false: the live view, one song after another),
+// an intro is shot as a verse and an outro as a breakdown, not the camera
+// arriving from far off and leaving again -- every song, that was a film's
+// beginning and end where a room wants one long night.
+const EDGE_AS = { intro: 'low', outro: 'break' };
 // The shots where the camera moves in: the only ones the warp flies in (see direct).
 const FLIES = new Set(['arrive', 'push', 'fly']);
 const turnTo = (from, to) => ((to - from) % (Math.PI * 2) + Math.PI * 3) % (Math.PI * 2) - Math.PI;
@@ -170,7 +175,8 @@ export function blendPose(a, b, x) {
 // ─── The plan ─────────────────────────────────────────────────────────────────
 // `take`: { cut, duration } -- where the video starts in the render, and how
 // long it is. `options`: { style, look ('song' or one of fx.LOOKS or 'mirrors'),
-// camera ('directed' | 'orbit'), seed, variant, lookAs }. `lookAs`: looks the style
+// camera ('directed' | 'orbit'), seed, variant, lookAs, edges }. `edges` false: no
+// arriving and leaving (EDGE_AS). `lookAs`: looks the style
 // would choose, shown as others instead (the live view has fewer, see visuals/auto.js). The variant (0, or SHUFFLE's
 // draw) makes another plan from the same song and style: other shots, looks.
 export function planVideo(take, options) {
@@ -214,7 +220,7 @@ export function planVideo(take, options) {
     };
     let look = lookFor();
     for (let t = Math.max(0, sec.t0), n = 0; t < Math.min(take.duration, sec.t1) - 1e-6; t += len, n++) {
-      const kinds = (style.shots[sec.role] ?? ['orbit']).filter((k, _, a) => a.length === 1 || k !== lastKind);
+      const kinds = (style.shots[options.edges === false ? EDGE_AS[sec.role] ?? sec.role : sec.role] ?? ['orbit']).filter((k, _, a) => a.length === 1 || k !== lastKind);
       const kind = options.camera === 'orbit' ? 'orbit' : pick(kinds);
       // In a peak that cuts, the look changes every other cut.
       if (n && sec.role === 'peak' && options.look === 'song' && r() < 0.5) look = lookFor();
@@ -265,7 +271,8 @@ function shotAt(plan, t) {
   while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (shots[mid].t0 <= t) lo = mid; else hi = mid - 1; }
   return lo;
 }
-const poseOf = (shot, t) => SHOTS[shot.kind](t - shot.t0, shot.t1 - shot.t0, shot.k);
+// (`span`: a shot carried on from the last song's film keeps its own length; see visuals/auto.js.)
+const poseOf = (shot, t) => SHOTS[shot.kind](t - shot.t0, shot.span ?? shot.t1 - shot.t0, shot.k);
 
 // The camera at `pose`, shaken by `shake` world units, its view narrowed by `punchIn` degrees.
 export function placeCamera(pose, shake = 0, punchIn = 0) {
